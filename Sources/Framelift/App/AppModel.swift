@@ -27,7 +27,6 @@ final class AppModel: ObservableObject {
 
     let consoles = ConsoleStore.shared
     let input = InputManager()
-    let updates = Updater()
     let psn = PSNAccountStore()
     let coordinator: StreamCoordinator
     private let store = SettingsStore()
@@ -37,7 +36,11 @@ final class AppModel: ObservableObject {
     private var coordinatorChanges: AnyCancellable?
 
     private init() {
-        let previous = store.load()
+        var previous = store.load()
+        if store.defaults.data(forKey: SettingsStore.key) == nil {
+            let initialMode: MotionProfile = AppleLLFIInterpolator.isSupported ? .smooth : .direct
+            initialMode.apply(to: &previous)
+        }
         profiles.preservePreviousSettings(previous)
         let selection = profiles.selection
         profileSelection = selection
@@ -66,7 +69,6 @@ final class AppModel: ObservableObject {
     func appDidLaunch() {
         input.start()
         Task { await discover() }
-        updates.start()
     }
 
     /// Cmd+Q while streaming: stop the session cleanly (so the PS5 sees a disconnect) before exiting.
@@ -88,7 +90,7 @@ final class AppModel: ObservableObject {
         input.stop()
     }
 
-    /// ~/Library/Logs/Framelift in Finder (per-stream traces from Diagnostics).
+    /// ~/Library/Logs/Motion60 in Finder (per-stream traces from Diagnostics).
     func revealLogs() {
         let logs = LogFolders.root
         try? FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
@@ -157,13 +159,13 @@ final class AppModel: ObservableObject {
 
     var localConnectionName: String {
         let route = localConsoleConnection
-        if route.hasPrefix("direct cable") { return "Direct Ethernet" }
+        if route.hasPrefix("direct cable") { return "Прямое соединение по Ethernet" }
         if route.hasPrefix("Ethernet") { return "Ethernet" }
         if route.hasPrefix("Wi-Fi") {
             for band in ["2.4 GHz", "5 GHz", "6 GHz"] where route.contains(band) { return "Wi-Fi · \(band)" }
             return "Wi-Fi"
         }
-        return "Not detected"
+        return "Не определено"
     }
 
     func refreshConnectionProfile() {
@@ -224,7 +226,7 @@ final class AppModel: ObservableObject {
     /// Name of the display the stream will use, for the console list footer.
     var targetDisplayLabel: String {
         if let id = effectiveSettings.targetDisplayID, let display = displays.first(where: { $0.id == id }) { return display.label }
-        return "Same display as this window"
+        return "Экран этого окна"
     }
 
     // MARK: Discovery
@@ -268,7 +270,7 @@ final class AppModel: ObservableObject {
         busyGeneration += 1
         let attempt = busyGeneration
         guard let credentials = consoles.credentials(for: console.id) else { return reportMissingCredentials(console) }
-        busyMessage = "Waking \(console.nickname)…"
+        busyMessage = "Пробуждение \(console.nickname)…"
         defer { if attempt == busyGeneration { busyMessage = nil } }
         let awake = await ConsoleDiscovery.wake(host: console.host, credentials: credentials)
         guard attempt == busyGeneration else { return }
@@ -286,7 +288,7 @@ final class AppModel: ObservableObject {
         busyGeneration += 1
         let attempt = busyGeneration
         guard let credentials = consoles.credentials(for: console.id) else { return reportMissingCredentials(console) }
-        busyMessage = "Checking \(console.nickname)…"
+        busyMessage = "Проверка \(console.nickname)…"
         defer { if attempt == busyGeneration { busyMessage = nil } }
         let foundConsoles = await ConsoleDiscovery.discover(timeout: 2)
         guard attempt == busyGeneration else { return }
@@ -305,7 +307,7 @@ final class AppModel: ObservableObject {
 
         let standby = match(console)?.standby
         if standby != false {
-            busyMessage = "Waking \(console.nickname)…"
+            busyMessage = "Пробуждение \(console.nickname)…"
             let sent = await ConsoleDiscovery.wake(host: console.host, credentials: credentials)
             guard attempt == busyGeneration else { return }
             guard sent else {
@@ -340,7 +342,7 @@ final class AppModel: ObservableObject {
     private func waitUntilAwake(_ console: PairedConsole, attempt: Int) async -> Bool {
         for poll in 1...15 {
             guard attempt == busyGeneration else { return false }
-            busyMessage = "Waiting for \(console.nickname) to start… (\(poll * 2) s)"
+            busyMessage = "Жду включения \(console.nickname)… (\(poll * 2) с)"
             let foundConsoles = await ConsoleDiscovery.discover(timeout: 2)
             guard attempt == busyGeneration else { return false }
             discovered = foundConsoles

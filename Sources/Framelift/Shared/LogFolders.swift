@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Session log folders under ~/Library/Logs/Framelift: listing, newest-first order and retention.
+// Session log folders under ~/Library/Logs/Motion60: listing, newest-first order and retention.
 import Foundation
 
 enum LogFolders {
     static let keepCount = 10
 
     static var root: URL {
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Framelift", isDirectory: true)
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Motion60", isDirectory: true)
     }
 
     /// Names written by Diagnostics.beginSession: "<yyyy-MM-ddTHH-mm-ssZ>-<label>".

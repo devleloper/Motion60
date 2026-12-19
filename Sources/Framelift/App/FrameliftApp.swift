@@ -27,63 +27,68 @@ struct FrameliftApp: App {
     @StateObject private var model = AppModel.shared
 
     var body: some Scene {
-        Window("Framelift", id: "main") {
+        Window("Motion60", id: "main") {
             ConsoleListView()
                 .environmentObject(model)
                 .environmentObject(model.consoles)
                 .environmentObject(model.coordinator)
                 .environmentObject(model.input)
         }
-        .defaultSize(width: 620, height: 460)
+        .defaultSize(width: 740, height: 580)
         .commands {
             CommandGroup(after: .appInfo) {
-                CheckForUpdatesButton(updater: model.updates)
                 if let license = Bundle.main.url(forResource: "LICENSE", withExtension: nil),
                     let notices = Bundle.main.url(forResource: "THIRD_PARTY_NOTICES", withExtension: "md")
                 {
-                    Button("Show Licenses in Finder") {
+                    Button("Показать лицензии в Finder") {
                         NSWorkspace.shared.activateFileViewerSelecting([license, notices])
                     }
                 }
             }
-            CommandMenu("Stream") {
-                Button(model.coordinator.isRecording ? "Stop Recording" : "Start Recording") { model.coordinator.toggleRecording() }
+            CommandMenu("Трансляция") {
+                Button(model.coordinator.isRecording ? "Остановить запись" : "Начать запись") { model.coordinator.toggleRecording() }
                     .keyboardShortcut("r", modifiers: [.command, .shift])
                     .disabled(!model.coordinator.isRecording && model.coordinator.phase != .streaming)
-                Button("Save Screenshot") { model.coordinator.saveScreenshot() }
+                Button("Сохранить снимок экрана") { model.coordinator.saveScreenshot() }
                     .keyboardShortcut("s", modifiers: [.command, .shift])
                     .disabled(model.coordinator.phase != .streaming)
-                Button(model.coordinator.microphoneRequested ? "Turn Off PS5 Microphone" : "Turn On PS5 Microphone") {
+                Button(model.coordinator.microphoneRequested ? "Выключить микрофон PS5" : "Включить микрофон PS5") {
                     model.coordinator.toggleMicrophone()
                 }
                 .disabled(model.coordinator.phase != .streaming)
                 Divider()
-                Button("Leave Stream") { model.coordinator.stop() }
+                Button("Отключиться") { model.coordinator.stop() }
                     .keyboardShortcut("q", modifiers: [.command, .shift])
                     .disabled(!model.coordinator.isActive)
-                Toggle("Show Performance Overlay", isOn: $model.settings.showOverlay)
+                Toggle("Генерация кадров", isOn: $model.settings.generateFrames)
+                    .keyboardShortcut("g", modifiers: [.command, .shift])
+                    .disabled(!AppleLLFIInterpolator.isSupported)
+                Button("Сменить масштабирование · Sharp / MetalFX") {
+                    model.settings.upscaler = model.settings.upscaler == .metalFX ? .sharp : .metalFX
+                }
+                .keyboardShortcut("u", modifiers: [.command, .shift])
+                Toggle("Статистика на экране", isOn: $model.settings.showOverlay)
                     .keyboardShortcut("o", modifiers: [.command, .shift])
-                Button("Latency Probe (Press Options)") {
+                Button("Проверка задержки кнопкой Options") {
                     model.coordinator.streamWindowToggledLatencyProbe()
                     model.settings.showOverlay = true  // the probe reports in the overlay
                 }
                 .keyboardShortcut("l", modifiers: [.command, .shift])
                 .disabled(!model.coordinator.isActive || !model.coordinator.debugLogs)
                 Divider()
-                Button("Discover Consoles") { Task { await model.discover() } }
+                Button("Найти консоли") { Task { await model.discover() } }
                     .keyboardShortcut("r")
                     .disabled(model.isDiscovering)
                 Divider()
-                Button("Show Recordings in Finder") { model.revealRecordings() }
-                Button("Show Logs in Finder") { model.revealLogs() }
-                Button("Export Logs…") { model.exportLogs() }
+                Button("Показать записи в Finder") { model.revealRecordings() }
+                Button("Показать журналы в Finder") { model.revealLogs() }
+                Button("Экспорт журналов…") { model.exportLogs() }
             }
         }
 
         Settings {
             SettingsView()
                 .environmentObject(model)
-                .environmentObject(model.updates)
         }
     }
 }

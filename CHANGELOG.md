@@ -1,5 +1,17 @@
 # Changelog
 
+## Motion60 1.1.0 - 2026-12-19
+
+Personal source build based on Framelift 1.0.5. Native validation on an Apple Silicon Mac is pending.
+
+- Added Russian main controls, pairing, presets, settings and a two-resolution interpolation check.
+- Added a 60-sample display report, CSV export, stale sample handling, and requested vs. selected scaler reporting.
+- Added in-session controls for frame generation and scaling. Discard late interpolation slots without consuming the real frame.
+- Changed adaptive Sharp filtering to bound local contrast and fade sharpening near 1:1 scale.
+- Added delayed retries for failed Apple ML initialization and retained original direct playback when generation is disabled.
+- Isolated app identity, preferences, pairing files and logs. Removed the original update service.
+- Added local build, staging, backup and install scripts plus portable test coverage. Experimental minimum macOS version is 26.
+
 ## 1.0.5 - 2026-12-07
 
 ### Added

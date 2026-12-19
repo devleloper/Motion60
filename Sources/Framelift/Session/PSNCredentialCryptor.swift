@@ -21,13 +21,13 @@ struct DeviceCredentialCryptor: PSNCredentialCryptor {
         case unavailable, format
         var errorDescription: String? {
             switch self {
-            case .unavailable: "Secure Enclave is unavailable. Framelift couldn't save the PlayStation sign-in securely."
-            case .format: "The saved PlayStation sign-in uses an unsupported encryption format. Update Framelift before trying again."
+            case .unavailable: "Secure Enclave is unavailable. Motion60 couldn't save the PlayStation sign-in securely."
+            case .format: "The saved PlayStation sign-in uses an unsupported encryption format. Update Motion60 before trying again."
             }
         }
     }
 
-    private let info = Data("com.framelift.mac.psn.v1".utf8)
+    private let info = Data("local.motion60.ps5.psn.v1".utf8)
 
     func seal(_ data: Data) throws -> Data {
         guard SecureEnclave.isAvailable,

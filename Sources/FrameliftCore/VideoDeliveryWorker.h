@@ -6,7 +6,9 @@
 #include <condition_variable>
 #include <functional>
 #include <mutex>
+#if defined(__APPLE__)
 #include <pthread/qos.h>
+#endif
 #include <thread>
 #include <utility>
 
@@ -45,7 +47,9 @@ public:
 
 private:
     void run(std::stop_token stop) noexcept {
+#if defined(__APPLE__)
         pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+#endif
         try {
             while (!stop.stop_requested()) {
                 {

@@ -3,56 +3,48 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>en</string>
+	<string>ru</string>
 	<key>CFBundleDisplayName</key>
-	<string>Framelift</string>
+	<string>Motion60</string>
 	<key>CFBundleExecutable</key>
 	<string>Framelift</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.framelift.mac</string>
+	<string>local.motion60.ps5</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>Framelift</string>
+	<string>Motion60</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0.5</string>
+	<string>1.1.0</string>
 	<key>CFBundleVersion</key>
-	<string>6</string>
+	<string>7</string>
 	<key>GCSupportsControllerUserInteraction</key>
 	<true/>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.games</string>
 	<key>LSMinimumSystemVersion</key>
-	<string>27.0</string>
+	<string>26.0</string>
 	<key>LSSupportsGameMode</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>While you sign in to PlayStation, Framelift reads the address of your browser's current tab to finish signing in automatically. Nothing else is read.</string>
+	<string>Для автоматического завершения входа в PlayStation Motion60 запрашивает адрес текущей вкладки браузера.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Framelift uses Bluetooth to find and pair your DualSense controller.</string>
+	<string>Bluetooth нужен для поиска и подключения контроллера DualSense.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Framelift sends your microphone to PS5 voice chat when you turn it on during Remote Play.</string>
+	<string>При включении микрофона в Motion60 звук передаётся в голосовой чат PS5.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 Framelift contributors. AGPL-3.0.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Framelift finds your PS5 on the local network and streams games from it with Remote Play.</string>
+	<string>Motion60 ищет PS5 в локальной сети и принимает от неё трансляцию игры через Remote Play.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSSupportsAutomaticGraphicsSwitching</key>
-	<true/>
-	<key>SUEnableAutomaticChecks</key>
-	<true/>
-	<key>SUFeedURL</key>
-	<string>https://github.com/talha90a1/framelift/releases/latest/download/appcast.xml</string>
-	<key>SUPublicEDKey</key>
-	<string>dmItHkSt7+OArg/BiEJ9I/j9mJRGPjMFJTTFcQbN3ns=</string>
-	<key>SUVerifyUpdateBeforeExtraction</key>
 	<true/>
 </dict>
 </plist>

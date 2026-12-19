@@ -378,15 +378,31 @@ final class FramePacer {
         return .hold
     }
 
-    func resolveWait(id: UInt64, target: Double) -> PacerDecision {
+    /// Stop waiting for a generated slot without consuming its real frame. A newer display
+    /// callback must decide what is current, rather than submitting both the missed slot and
+    /// its own slot. Calling this twice for the same slot cannot skip the next generated one.
+    func abandonWait(id: UInt64, target: Double) {
+        guard let e = entries.first, e.id == id, let first = e.firstSlot, e.step > 0,
+            e.nextIndex < e.generated, first + Double(e.nextIndex) * e.step <= target + refresh * 0.25
+        else { return }
+        if e.shownCount == 0 { noteDeadline(missed: true) }
+        let due = min(e.generated - 1, Int(((target + refresh * 0.25 - first) / e.step).rounded(.down)))
+        e.nextIndex = max(e.nextIndex, due + 1)
+    }
+
+    func resolveWait(id: UInt64, target: Double, now: Double) -> PacerDecision {
         guard let e = entries.first, e.id == id else { return .hold }
+        // An interpolation completion may run before its delayed timer after a render-thread
+        // stall. The missed vsync cannot be recovered by presenting an old midpoint now.
+        guard now < target else { abandonWait(id: id, target: target); return .hold }
         if e.mid == .ready { return showReady(e, target: target) }
         return showEarly(e, target: target)
     }
 
     /// Commit deadline passed without the interpolator's frames (a blend may stand in).
-    func expireWait(id: UInt64, target: Double) -> PacerDecision {
+    func expireWait(id: UInt64, target: Double, now: Double) -> PacerDecision {
         guard let e = entries.first, e.id == id else { return .hold }
+        guard now < target else { abandonWait(id: id, target: target); return .hold }
         if e.shownCount == 0 { noteDeadline(missed: true) }
         if e.mid == .ready { return showGenerated(e, target: target) }
         return showEarly(e, target: target)

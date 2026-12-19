@@ -12,6 +12,11 @@ enum StreamPreset: String, CaseIterable, Identifiable {
     var fps: UInt32 { self == .p720fps30 || self == .p1080fps30 ? 30 : 60 }
     var title: String { "\(height)p · \(fps == 30 ? "30 → 60" : "60") fps" }
 
+    func description(generating: Bool) -> String {
+        if !generating { return "\(height)p · \(fps) fps" }
+        return fps == 60 ? "\(height)p · 60 / Авто" : title
+    }
+
     private var is1080: Bool { self == .p1080fps30 || self == .p1080fps60 }
 
     init?(settings: StreamSettings) {

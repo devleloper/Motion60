@@ -11,7 +11,12 @@ case "$MODE" in
 esac
 OUT="build/video_delivery_$MODE"
 mkdir -p "$OUT"
-xcrun clang++ -std=c++20 -g -O1 -fno-omit-frame-pointer $SAN \
+if [ "$(uname -s)" = Darwin ]; then
+    CXX="$(xcrun --find clang++)"
+else
+    CXX="${CXX:-c++}"
+fi
+"$CXX" -std=c++20 -pthread -g -O1 -fno-omit-frame-pointer $SAN \
     -ISources/FrameliftCore -ISources/FrameliftCore/RemotePlay/include \
     Tests/video_delivery_test.cpp Sources/FrameliftCore/RemotePlay/SessionInbox.cpp \
     Sources/FrameliftCore/RemotePlay/VideoIngress.cpp Sources/FrameliftCore/RemotePlay/AnnexB.cpp \

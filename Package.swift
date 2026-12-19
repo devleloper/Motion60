@@ -8,9 +8,8 @@ let chiakiDist = Context.packageDirectory + "/build/chiaki-dist"
 
 let package = Package(
     name: "Framelift",
-    platforms: [.macOS("27.0")],
+    platforms: [.macOS("26.0")],
     products: [.executable(name: "Framelift", targets: ["Framelift"])],
-    dependencies: [.package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1")],
     targets: [
         .target(
             name: "FrameliftCore",
@@ -18,7 +17,7 @@ let package = Package(
             publicHeadersPath: "include",
             cxxSettings: [
                 .headerSearchPath("RemotePlay/include"),
-                .unsafeFlags(["-I\(chiakiDist)/include", "-I/opt/homebrew/opt/openssl@3/include"]),
+                .unsafeFlags(["-I\(chiakiDist)/include"]),
             ],
             linkerSettings: [
                 .unsafeFlags(["-L\(chiakiDist)/lib"]),
@@ -42,7 +41,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "Framelift",
-            dependencies: ["FrameliftCore", .product(name: "Sparkle", package: "Sparkle")],
+            dependencies: ["FrameliftCore"],
             path: "Sources/Framelift",
             resources: [.copy("Render/Shaders"), .copy("App/DualSensePairing.usdz")],
             swiftSettings: [.swiftLanguageMode(.v5)],

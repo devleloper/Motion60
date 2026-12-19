@@ -44,7 +44,7 @@ struct FrameGenerationCheckView: View {
                 }
                 .disabled(protected == nil)
             } else if task == nil, report == nil {
-                Text("Check 1080p frame generation with the built-in clip, or open a Framelift source recording or movie.")
+                Text("Check 1080p frame generation with the built-in clip, or open a Motion60 source recording or movie.")
                     .foregroundStyle(.secondary)
             }
 

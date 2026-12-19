@@ -123,14 +123,14 @@ private func simulatePacer(
         guard case let .waitForMid(id, _, deadline) = d else { return record(d, target) }
         let done = pending.first { $0.id == id }?.midDone ?? -1
         if done < 0 {
-            record(pacer.resolveWait(id: id, target: target), target)
+            record(pacer.resolveWait(id: id, target: target, now: target - lead), target)
         } else if done <= deadline {
             deliver(upTo: done, latch: nil)
-            record(pacer.resolveWait(id: id, target: target), target)
+            record(pacer.resolveWait(id: id, target: target, now: done), target)
         } else {
             deliver(upTo: deadline, latch: nil)
             if pending.contains(where: { $0.id == id }) { run.rescues += 1; pacer.midFinished(id: id, ok: true) }
-            record(pacer.expireWait(id: id, target: target), target)
+            record(pacer.expireWait(id: id, target: target, now: deadline), target)
         }
     }
 
@@ -215,11 +215,77 @@ struct FramePacerTests {
                 return false
             })
         pacer.midFinished(id: 1, ok: false)
-        guard case .real(id: 1, early: true) = pacer.resolveWait(id: 1, target: target) else {
+        guard case .real(id: 1, early: true) = pacer.resolveWait(id: 1, target: target, now: target - pacer.commitLead) else {
             Issue.record("Failed interpolation must release the real frame immediately")
             return
         }
         #expect(pacer.entries.isEmpty)
+    }
+
+    /// A stalled render thread can deliver the interpolation completion before the expired
+    /// timer. Replaying its old midpoint would put it ahead of the real frame due now.
+    @Test(arguments: [60.0, 120])
+    func lateMidpointKeepsRealFrameForCurrentTick(hz: Double) {
+        let pacer = FramePacer()
+        let refresh = 1 / hz, target = 1 + 1.0 / 30
+        pacer.frameArrived(id: 1, decodedTime: 1, generated: 1)
+        #expect(pacer.tick(target: target, refresh: refresh) == .waitForMid(id: 1, index: 0, deadline: target - pacer.commitLead))
+        let currentTarget = target + Double(pacer.imageSteps(generated: 1)) * refresh
+
+        pacer.midFinished(id: 1, ok: true)
+        #expect(pacer.resolveWait(id: 1, target: target, now: currentTarget - pacer.commitLead) == .hold)
+        #expect(pacer.entries.map(\.id) == [1])
+        #expect(pacer.tick(target: currentTarget, refresh: refresh) == .real(id: 1, early: false))
+        #expect(pacer.counters.droppedReal == 0)
+    }
+
+    /// The fallback timer can also be delayed past the target. It must leave the real frame
+    /// queued for the next valid slot instead of consuming it on an obsolete presentation.
+    @Test(arguments: [false, true])
+    func overdueTimerDoesNotConsumeRealFrame(midReady: Bool) {
+        let pacer = FramePacer()
+        let refresh = 1.0 / 60, target = 1 + 2 * refresh
+        pacer.frameArrived(id: 1, decodedTime: 1, generated: 1)
+        #expect(pacer.tick(target: target, refresh: refresh) == .waitForMid(id: 1, index: 0, deadline: target - pacer.commitLead))
+        if midReady { pacer.midFinished(id: 1, ok: true) }
+
+        #expect(pacer.expireWait(id: 1, target: target, now: target) == .hold)
+        #expect(pacer.entries.map(\.id) == [1])
+        #expect(pacer.tick(target: target + refresh, refresh: refresh) == .real(id: 1, early: false))
+        #expect(pacer.entries.isEmpty)
+    }
+
+    /// A new display callback replaces the previous wait, even if its old target is still
+    /// ahead of wall time. Only the new slot is submitted; normal generation then resumes.
+    @Test func newerDisplayTickAbandonsOldWaitWithoutDelayingCadence() {
+        let pacer = FramePacer()
+        let refresh = 1.0 / 60, target = 1 + 2 * refresh
+        pacer.frameArrived(id: 1, decodedTime: 1, generated: 1)
+        #expect(pacer.tick(target: target, refresh: refresh) == .waitForMid(id: 1, index: 0, deadline: target - pacer.commitLead))
+
+        pacer.abandonWait(id: 1, target: target)
+        #expect(pacer.tick(target: target + refresh, refresh: refresh) == .real(id: 1, early: false))
+        pacer.frameArrived(id: 2, decodedTime: 1 + 2 * refresh, generated: 1)
+        pacer.midFinished(id: 2, ok: true)
+        #expect(pacer.tick(target: target + 2 * refresh, refresh: refresh) == .generated(id: 2, index: 0))
+        #expect(pacer.tick(target: target + 3 * refresh, refresh: refresh) == .real(id: 2, early: false))
+        #expect(pacer.counters.droppedReal == 0)
+        #expect(pacer.counters.phaseLater == 0)
+    }
+
+    @Test func abandoningSameWaitTwiceKeepsLaterGeneratedSlots() {
+        let pacer = FramePacer()
+        let refresh = 1.0 / 120, target = 1 + 4 * refresh
+        pacer.frameArrived(id: 1, decodedTime: 1, generated: 3)
+        #expect(pacer.tick(target: target, refresh: refresh) == .waitForMid(id: 1, index: 0, deadline: target - pacer.commitLead))
+
+        pacer.abandonWait(id: 1, target: target)
+        pacer.abandonWait(id: 1, target: target)
+        pacer.midFinished(id: 1, ok: true)
+        #expect(pacer.tick(target: target + refresh, refresh: refresh) == .generated(id: 1, index: 1))
+        #expect(pacer.tick(target: target + 2 * refresh, refresh: refresh) == .generated(id: 1, index: 2))
+        #expect(pacer.tick(target: target + 3 * refresh, refresh: refresh) == .real(id: 1, early: false))
+        #expect(pacer.counters.droppedReal == 0)
     }
 
     @Test func resetsInterpolationBudgetOnlyWhenRequested() {

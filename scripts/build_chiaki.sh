@@ -2,7 +2,10 @@
 # Builds chiaki-ng's libchiaki (+ bundled deps) for macOS arm64 with Veyra's video-metadata patch.
 set -euo pipefail
 ROOT="${0:A:h:h}"
-export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+[[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] || { print -u2 -- "Build Remote Play dependencies on an Apple Silicon Mac."; exit 1; }
+if [[ -z "${DEVELOPER_DIR:-}" ]]; then
+  export DEVELOPER_DIR="$(xcode-select -p)"
+fi
 CHIAKI="$ROOT/third_party/chiaki-ng"
 VEYRA="$ROOT/third_party/veyra"
 PIN_CHIAKI="43728af2e639fecb8a7af1cd68c29820a40de973"
@@ -50,32 +53,46 @@ for P in "$ROOT"/scripts/patches/*.patch(N); do
   apply_patch_to "$CHIAKI" "$P"
 done
 apply_patch_to "$CHIAKI/third-party/curl" "$ROOT/scripts/patches/curl/0001-initialize-empty-upload-buffer.patch"
-[[ -d "$ROOT/.venv" ]] || { python3 -m venv "$ROOT/.venv"; "$ROOT/.venv/bin/pip" --disable-pip-version-check install -q protobuf grpcio-tools; }
+[[ -x "$ROOT/.venv/bin/python3" ]] || python3 -m venv "$ROOT/.venv"
+if ! "$ROOT/.venv/bin/python3" -c 'import google.protobuf, grpc_tools.protoc' >/dev/null 2>&1; then
+  "$ROOT/.venv/bin/python3" -m pip --disable-pip-version-check install -q protobuf grpcio-tools
+fi
 export PATH="$ROOT/.venv/bin:$PATH"
 brew list miniupnpc libevent json-c opus openssl@3 >/dev/null 2>&1 || brew install miniupnpc libevent json-c opus openssl@3
-SSL=/opt/homebrew/opt/openssl@3
-BUILD="${CHIAKI_BUILD_DIR:-$ROOT/build/chiaki}"
+SSL="$(brew --prefix openssl@3)"
+BREW_PREFIX="$(brew --prefix)"
+OPUS="$(brew --prefix opus)"
+BUILD="$ROOT/build/chiaki"
 rm -rf "$BUILD"
 # Pinned C dependencies still use the deprecated OpenSSL EC and macOS Gestalt APIs.
-cmake -S "$CHIAKI" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0 \
+cmake -S "$CHIAKI" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0 -DCMAKE_OSX_ARCHITECTURES=arm64 \
   -DCMAKE_C_FLAGS="-I$SSL/include -Wno-deprecated-declarations" -DCMAKE_CXX_FLAGS="-I$SSL/include" \
   -DCHIAKI_ENABLE_GUI=OFF -DCHIAKI_ENABLE_CLI=OFF -DCHIAKI_ENABLE_TESTS=OFF -DCHIAKI_ENABLE_FFMPEG_DECODER=OFF \
   -DCHIAKI_ENABLE_PI_DECODER=OFF -DCHIAKI_ENABLE_SETSU=OFF -DCHIAKI_ENABLE_STEAMDECK_NATIVE=OFF \
   -DCHIAKI_ENABLE_STEAM_SHORTCUT=OFF -DCHIAKI_ENABLE_SPEEX=OFF -DCHIAKI_LIB_ENABLE_OPUS=ON \
-  -DOpus_INCLUDE_DIRS=/opt/homebrew/opt/opus/include -DOpus_LIBRARIES=/opt/homebrew/opt/opus/lib/libopus.a \
+  -DOpus_INCLUDE_DIRS="$OPUS/include" -DOpus_LIBRARIES="$OPUS/lib/libopus.a" \
   -DCURL_USE_LIBSSH2=OFF -DCURL_USE_LIBPSL=OFF -DUSE_NGHTTP2=OFF -DUSE_LIBIDN2=OFF -DCURL_ZSTD=OFF -DCURL_BROTLI=OFF \
-  -DOPENSSL_ROOT_DIR=$SSL -DCMAKE_PREFIX_PATH="$SSL;/opt/homebrew" -DPython_EXECUTABLE="$ROOT/.venv/bin/python3" >/dev/null
-make -C "$BUILD" -j"$(sysctl -n hw.ncpu)" chiaki-lib >/dev/null
+  -DOPENSSL_ROOT_DIR="$SSL" -DCMAKE_PREFIX_PATH="$SSL;$BREW_PREFIX" -DPython_EXECUTABLE="$ROOT/.venv/bin/python3" >/dev/null
+cmake --build "$BUILD" --parallel "$(sysctl -n hw.ncpu)" --target chiaki-lib >/dev/null
 # Stage headers + static libs where Package.swift expects them.
-OUT="${CHIAKI_DIST_DIR:-$ROOT/build/chiaki-dist}"; rm -rf "$OUT"; mkdir -p "$OUT/lib" "$OUT/include" "$OUT/src"
+OUT="$ROOT/build/chiaki-dist"; rm -rf "$OUT"; mkdir -p "$OUT/lib" "$OUT/include" "$OUT/src"
 cp -R "$CHIAKI/lib/include/chiaki" "$OUT/include/"
+cp -R "$SSL/include/openssl" "$OUT/include/"
 # Keep the tested source with cached archives so sanitizer checks also run on CI cache hits.
 cp "$CHIAKI/lib/src/reorderqueue.c" "$OUT/src/"
 cp "$BUILD/lib/include/chiaki/"*.h "$OUT/include/chiaki/" 2>/dev/null || true
 find "$BUILD" -name "*.a" -exec cp {} "$OUT/lib/" \;
-for l in opus json-c event miniupnpc; do cp /opt/homebrew/opt/${l/event/libevent}/lib/lib$l*.a "$OUT/lib/" 2>/dev/null || true; done
-cp $SSL/lib/libcrypto.a $SSL/lib/libssl.a "$OUT/lib/"
+for l in opus json-c event miniupnpc; do
+  LIB_PREFIX="$(brew --prefix "${l/event/libevent}")"
+  archives=("$LIB_PREFIX/lib/lib${l}"*.a(N))
+  (( ${#archives} )) || { print -u2 -- "Missing static libraries for $l in $LIB_PREFIX."; exit 1; }
+  cp "${archives[@]}" "$OUT/lib/"
+done
+cp "$SSL/lib/libcrypto.a" "$SSL/lib/libssl.a" "$OUT/lib/"
 ls "$OUT/lib"
 # Guard: every object must have been compiled against OpenSSL 3 headers (the app links libcrypto 3).
-if grep -rl "Cellar/openssl@4" "$BUILD" --include="*.o.d" | grep -q .; then echo "ERROR: OpenSSL 4 headers leaked into build" >&2; exit 1; fi
+if [[ -n "$(find "$BUILD" -name '*.o.d' -exec grep -l 'Cellar/openssl@4' {} +)" ]]; then
+  print -u2 -- "ERROR: OpenSSL 4 headers leaked into build"
+  exit 1
+fi
 echo "chiaki build OK"

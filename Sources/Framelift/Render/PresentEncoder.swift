@@ -4,17 +4,12 @@ import Foundation
 import Metal
 import MetalFX
 
-/// The method one present actually used.
-enum UpscaleMethod: String, Sendable {
-    case bilinear, lanczos, sharp, metalFX, appleML
-}
-
 final class PresentEncoder: @unchecked Sendable {
     /// Drawable and MetalFX format. 10 bits keep the fractions that YCbCr->RGB, upscaling and
     /// sharpening produce, which 8 bits round into visible steps in gradients; same 32 bits a pixel.
     static let outputFormat: MTLPixelFormat = .bgr10a2Unorm
 
-    /// Strength of the sharp pass's adaptive sharpening (0 = plain Catmull-Rom).
+    /// Strength of the sharp pass's adaptive sharpening (0 = bounded Catmull-Rom).
     var sharpness: Float = Float(StreamSettingsLimits.defaultSharpness)
     var upscaler: Upscaler = .sharp
     /// Matrix + range of the YUV->RGB step (the presenter sets it per stream format and colour mode).
@@ -136,7 +131,14 @@ final class PresentEncoder: @unchecked Sendable {
         let isUpscale = fit.w > fw || fit.h > fh
         let reduction = max(Float(fw) / Float(fit.w), Float(fh) / Float(fit.h))
         var k = PixelFormats.is8Bit420(frame) ? constants.eight : constants.ten
-        k.params.x = sharpness
+        // Fade sharpening in over the first 4:3 enlargement, rather than changing it abruptly
+        // when a window crosses the source size. This does not alter zero-strength interpolation.
+        let enlargement = min(max((1 - reduction) * 4, 0), 1)
+        let strength =
+            sharpness.isFinite
+            ? min(max(sharpness, 0), Float(StreamSettingsLimits.sharpnessRange.upperBound))
+            : Float(StreamSettingsLimits.defaultSharpness)
+        k.params.x = strength * enlargement * enlargement * (3 - 2 * enlargement)
         k.params.y = Float(colour.chromaOffset.x / Double(fw))
         k.params.z = Float(colour.chromaOffset.y / Double(fh))
         k.params.w = reduction

@@ -62,6 +62,21 @@ enum Upscaler: String, Codable, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
 }
 
+/// The encoding method selected for a frame, after capability checks and fallbacks.
+enum UpscaleMethod: String, Sendable {
+    case bilinear, lanczos, sharp, metalFX, appleML
+
+    var label: String {
+        switch self {
+        case .bilinear: "1:1"
+        case .lanczos: "Lanczos"
+        case .sharp: "Sharp"
+        case .metalFX: "MetalFX"
+        case .appleML: "Apple ML"
+        }
+    }
+}
+
 struct HUDRegion: Codable, Equatable, Sendable {
     static let limit = 4
     let x: Double
@@ -82,6 +97,7 @@ struct StreamSettings: Codable, Equatable, Sendable {
     var height: UInt32 = 1080
     /// Stream preset requested from the PS5. 30 for 30 fps games (no duplicate frames), interpolated to 60.
     var streamFPS: UInt32 = 30
+    var generateFrames: Bool = true
     var bitrateKbps: UInt32 = 15000
     // HEVC: sharper at the same bitrate.
     var codec: VideoCodecKind = .hevc
@@ -106,7 +122,7 @@ struct StreamSettings: Codable, Equatable, Sendable {
     var upscaler: Upscaler = .sharp
 
     enum CodingKeys: String, CodingKey {
-        case width, height, streamFPS, bitrateKbps, codec, targetDisplayID, fullscreen, sceneCutFallback
+        case width, height, streamFPS, generateFrames, bitrateKbps, codec, targetDisplayID, fullscreen, sceneCutFallback
         case showOverlay, keepLLFIWarm, keepStaticOverlays, blendFallback, sharpness, upscaler
         case protectSubtitles, hudRegions, audioOffsetMs, reticleInputProtection
     }
@@ -120,6 +136,7 @@ extension StreamSettings {
         width = try c.decodeIfPresent(UInt32.self, forKey: .width) ?? width
         height = try c.decodeIfPresent(UInt32.self, forKey: .height) ?? height
         streamFPS = try c.decodeIfPresent(UInt32.self, forKey: .streamFPS) ?? streamFPS
+        generateFrames = try c.decodeIfPresent(Bool.self, forKey: .generateFrames) ?? generateFrames
         bitrateKbps = try c.decodeIfPresent(UInt32.self, forKey: .bitrateKbps) ?? bitrateKbps
         codec = try c.decodeIfPresent(VideoCodecKind.self, forKey: .codec) ?? codec
         targetDisplayID = try c.decodeIfPresent(UInt32.self, forKey: .targetDisplayID)
@@ -246,6 +263,9 @@ enum ControllerFeedbackEvent: Sendable {
 final class Telemetry: @unchecked Sendable {
     struct Snapshot: Sendable {
         var sourceFPS: Double = 0
+        var measuredAt: Double = 0
+        var encodedScale: UpscaleMethod = .bilinear
+        var gapP95Ms: Double?
         var displayedFPS: Double = 0
         var generatedFPS: Double = 0
         var displayHz: Double = 0

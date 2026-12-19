@@ -116,8 +116,8 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
             self.view.upscaler = settings.upscaler
         }
         Diagnostics.shared.event(
-            internet && settings.streamFPS >= 50
-                ? "render: direct frames for 60 fps Internet Play"
+            !settings.generateFrames || (internet && settings.streamFPS >= 50)
+                ? "render: direct frames"
                 : "render: frame generation Apple ML interpolation")
     }
 
@@ -132,7 +132,23 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
             if old.upscaler != new.upscaler {
                 self.mlUpscaler = new.upscaler == .appleML ? AppleMLUpscaler() : nil
             }
-            if old.width != new.width || old.height != new.height || old.streamFPS != new.streamFPS || old.codec != new.codec {
+            let generationChanged = old.generateFrames != new.generateFrames
+            if generationChanged {
+                self.epoch += 1
+                self.cancelWait()
+                self.held = nil
+                self.records.removeAll()
+                self.previous = nil
+                self.subtitles.reset()
+                self.hud.reset()
+                self.resetFrameCadence()
+                self.pacer.reset()
+                self.stats.resetPresentation()
+                self.interpSamples = 0
+                self.setGate(new.generateFrames ? "starting" : "real frames (direct)")
+            }
+            if old.width != new.width || old.height != new.height || old.streamFPS != new.streamFPS || old.codec != new.codec
+                || (generationChanged && new.generateFrames && self.llfi == nil) {
                 self.rebuildBackends()
             }
             if old.streamFPS != new.streamFPS || old.width != new.width || old.height != new.height {
@@ -172,6 +188,10 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
         llfi = nil
         interpSamples = 0
         pacer.reset()
+        guard settings.generateFrames else {
+            setGate("real frames (direct)")
+            return
+        }
         if internet && settings.streamFPS >= 50 {
             setGate("real frames (60 fps Internet Play)")
             return
@@ -243,7 +263,7 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
 
     private func receive(_ frame: DecodedFrame) {
         if frame.discontinuity { subtitles.reset(); hud.reset() }
-        if settings.streamFPS >= 50 && !internet {
+        if settings.generateFrames && settings.streamFPS >= 50 && !internet {
             if frame.discontinuity { resetFrameCadence() }
             let thumb = LumaThumbnail(frame.pixelBuffer)
             defer { lastThumbnail = thumb }
@@ -286,13 +306,15 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
         records[id] = Record(frame: frame)
 
         let supportsInterpolation = PixelFormats.is8Bit420(frame.pixelBuffer)
-        let eligible = supportsInterpolation && displayAllowsGeneration()
+        let eligible = settings.generateFrames && supportsInterpolation && displayAllowsGeneration()
         let generating = eligible && llfi?.isReady(for: frame.pixelBuffer) == true
         if !supportsInterpolation {
             setGate("real frames (unsupported pixel format)")
         } else if eligible && !generating {
-            setGate(llfi == nil ? "none (Apple ML unavailable)" : "none (Apple ML loading)")
-            llfi?.prepare(width: CVPixelBufferGetWidth(frame.pixelBuffer), height: CVPixelBufferGetHeight(frame.pixelBuffer))
+            let width = CVPixelBufferGetWidth(frame.pixelBuffer), height = CVPixelBufferGetHeight(frame.pixelBuffer)
+            let failed = llfi?.failed(width: width, height: height) ?? true
+            setGate(failed ? "none (Apple ML unavailable)" : "none (Apple ML loading)")
+            llfi?.prepare(width: width, height: height)
         }
         pacer.generatesFrames = generating
         var interp: AppleLLFIInterpolator?
@@ -433,7 +455,9 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
     private func resolveIfWaiting(_ id: UInt64) -> Bool {
         guard let w = wait, w.id == id else { return false }
         cancelWait()
-        handle(pacer.resolveWait(id: id, target: w.target), target: w.target, refresh: w.refresh, deadline: w.deadline, drawable: w.drawable)
+        handle(
+            pacer.resolveWait(id: id, target: w.target, now: CACurrentMediaTime()),
+            target: w.target, refresh: w.refresh, deadline: w.deadline, drawable: w.drawable)
         return true
     }
 
@@ -457,8 +481,10 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
         let now = CACurrentMediaTime()
         linkLead.add((tick.targetTime - now) * 1000)
         if let w = wait {
-            // The deadline timer did not run before the next vsync: resolve it now.
-            waitExpired(id: w.id)
+            // The old timer missed its callback window. Let this tick choose the current real
+            // frame instead of submitting an obsolete slot immediately before the new one.
+            cancelWait()
+            pacer.abandonWait(id: w.id, target: w.target)
         }
         held = nil
         handleWatchdog(watchdog.noteTick(at: now))
@@ -528,10 +554,11 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
     private func waitExpired(id: UInt64) {
         guard let w = wait, w.id == id else { return }
         cancelWait()
-        if let rec = records[id], rec.mids.isEmpty, rec.cut != true {
+        let decision = pacer.expireWait(id: id, target: w.target, now: CACurrentMediaTime())
+        if case .real = decision, let rec = records[id], rec.mids.isEmpty, rec.cut != true {
             Diagnostics.shared.event("render: missed deadline seq \(rec.frame.sequence): nothing generated, real frame shown early")
         }
-        handle(pacer.expireWait(id: id, target: w.target), target: w.target, refresh: w.refresh, deadline: w.deadline, drawable: w.drawable)
+        handle(decision, target: w.target, refresh: w.refresh, deadline: w.deadline, drawable: w.drawable)
     }
 
     private func cancelWait() {
@@ -596,6 +623,9 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
         }
         let label = gateReason
         telemetry.update { t in
+            t.measuredAt = now
+            t.encodedScale = view.lastUpscaleMethod
+            t.gapP95Ms = s.presentation.p95Ms
             t.displayedFPS = s.displayed
             t.generatedFPS = s.generated
             t.displayHz = refresh > 0 ? 1 / refresh : 0
@@ -679,7 +709,7 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
         let shown = Int(s.displayed.rounded()), gen = Int(s.generated.rounded()), real = shown - gen
         let hz = refresh > 0 ? 1 / refresh : 0
         // Expected output: (generated + 1) x source fps while generating (60 or 120), capped by the panel.
-        let expected = gateReason.contains("Metal") ? min(hz.rounded(), 2 * effectiveFPS.rounded()) : 60
+        let expected = min(hz.rounded(), settings.generateFrames ? 60 : effectiveFPS.rounded())
         // Red only after two consecutive 1-second readings off target (window edges make a
         // single reading of 59 or 61 common even when nothing is wrong).
         let now = CACurrentMediaTime()
@@ -691,7 +721,9 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
         let red = hudOffStreak >= 2
         let fps = "\(shown)"
         let backend: String
-        if gateReason.hasPrefix("Apple ML") {
+        if !settings.generateFrames {
+            backend = "direct"
+        } else if gateReason.hasPrefix("Apple ML") {
             backend = "Apple ML"
         } else if gateReason.contains("Metal") {
             backend = "Metal"
@@ -704,7 +736,7 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
         var lines = [
             HUDLine(text: "\(fps) FPS  \(real) real + \(gen) gen  \(backend)", red: red ? 0..<fps.count : nil),
             HUDLine(text: "Mac video \(Int(s.latencyP50.rounded())) ms  ML \(Int(s.interpP50.rounded())) ms"),
-            HUDLine(text: String(format: "%.0f Mbps  lost %llu", net.bitrateKbps / 1000, net.packetsLost)),
+            HUDLine(text: String(format: "%.0f Mbps  lost %llu", net.bitrateKbps / 1000, net.packetsLost) + "  " + view.lastUpscaleMethod.label),
         ]
         if let p95 = s.presentation.p95Ms, let maximum = s.presentation.maximumMs {
             lines.append(HUDLine(text: String(format: "Submit %.0f  gaps p95 %.1f max %.1f ms", s.submitted, p95, maximum)))

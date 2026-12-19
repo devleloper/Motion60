@@ -55,6 +55,8 @@ final class StreamCoordinator: ObservableObject {
     private let videoBytes = ByteCounter()
     private var lastStatsTime: UInt64 = 0
     private var timingTicks = 0
+    @Published private(set) var motionHistory = MotionHistory()
+    private var sampleAfter: Double = 0
     /// Recent seconds with more than 3% packet loss (weak-connection notice, as in chiaki-ng).
     private var lossySeconds: [Bool] = []
     private var lastWeakNotice: UInt64 = 0
@@ -95,6 +97,7 @@ final class StreamCoordinator: ObservableObject {
     func start(_ target: StreamTarget, settings: StreamSettings, internetProvider: (() async throws -> InternetConnection)? = nil) {
         guard phase == .idle else { return }
         self.target = target
+        motionHistory = MotionHistory()
         self.settings = settings
         self.internetProvider = internetProvider
         debugLogs = DebugLogs.stored()
@@ -155,6 +158,18 @@ final class StreamCoordinator: ObservableObject {
     /// at session start and apply on the next connect.
     func applyLive(_ newSettings: StreamSettings) {
         guard isActive else { return }
+        if settings.generateFrames != newSettings.generateFrames {
+            engine?.showNotice(newSettings.generateFrames ? "Генерация включена" : "Генерация выключена", seconds: 2)
+        } else if settings.upscaler != newSettings.upscaler {
+            engine?.showNotice("Масштабирование · " + newSettings.upscaler.rawValue, seconds: 2)
+        }
+        if settings.generateFrames != newSettings.generateFrames || settings.upscaler != newSettings.upscaler {
+            motionHistory.suspendLive()
+            sampleAfter = HostClock.seconds(HostClock.now()) + 1.4
+        }
+        settings.generateFrames = newSettings.generateFrames
+        settings.reticleInputProtection = newSettings.reticleInputProtection
+        settings.hudRegions = newSettings.hudRegions
         settings.sceneCutFallback = newSettings.sceneCutFallback
         settings.showOverlay = newSettings.showOverlay
         settings.keepStaticOverlays = newSettings.keepStaticOverlays
@@ -168,7 +183,7 @@ final class StreamCoordinator: ObservableObject {
         window?.overlayVisible = newSettings.showOverlay
         engine?.showFPSCounter = newSettings.showOverlay
         Diagnostics.shared.event(
-            "live settings frameGeneration=always subtitles=\(settings.protectSubtitles) sceneCutFallback=\(settings.sceneCutFallback) keepStatic=\(settings.keepStaticOverlays) blendFallback=\(settings.blendFallback) sharpness=\(settings.sharpness) upscaler=\(settings.upscaler.rawValue)"
+            "live settings frameGeneration=\(settings.generateFrames) subtitles=\(settings.protectSubtitles) sceneCutFallback=\(settings.sceneCutFallback) keepStatic=\(settings.keepStaticOverlays) blendFallback=\(settings.blendFallback) sharpness=\(settings.sharpness) upscaler=\(settings.upscaler.rawValue)"
         )
     }
 
@@ -341,7 +356,9 @@ final class StreamCoordinator: ObservableObject {
         firstFrameTimeout = nil
         connectionTimeout?.cancel()
         connectionTimeout = nil
+        motionHistory.suspendLive()
         phase = .streaming
+        sampleAfter = HostClock.seconds(HostClock.now()) + 1.4
         beginDisplayActivity()
         window.show()
         scheduleRetryReset()
@@ -520,6 +537,17 @@ final class StreamCoordinator: ObservableObject {
         if debugLogs, timingTicks % 5 == 0 { Diagnostics.shared.event(input.takeTimingSummary()) }
         let stats = session.stats
         Telemetry.shared.update { $0.packetsLost = stats.packets_lost }
+        if phase == .streaming, HostClock.seconds(now) >= sampleAfter {
+            let t = Telemetry.shared.snapshot
+            let count = Double(stats.packets_received) + Double(stats.packets_lost)
+            let sample = MotionHistory.Point(
+                displayed: t.displayedFPS, generated: t.generatedFPS, videoMs: t.arrivalToPresentMsP50,
+                gapMs: t.gapP95Ms, refreshHz: t.displayHz,
+                lostFraction: count > 0 ? Double(stats.packets_lost) / count : nil,
+                enabled: settings.generateFrames, source30: settings.streamFPS == 30,
+                requestedScale: settings.upscaler, encodedScale: t.encodedScale, sourceHeight: settings.height)
+            motionHistory.append(sample, measuredAt: t.measuredAt, now: HostClock.seconds(now))
+        }
         noteLoss(received: stats.packets_received, lost: stats.packets_lost, now: now)
         Diagnostics.shared.event(
             String(
@@ -540,7 +568,7 @@ final class StreamCoordinator: ObservableObject {
         lastWeakNotice = now
         lossySeconds.removeAll()
         Diagnostics.shared.event("weak connection notice")
-        engine?.showNotice("Weak connection: lower Bitrate in Settings or use a cable", seconds: 6)
+        engine?.showNotice("Нестабильная связь. Снизь битрейт в настройках или подключись по кабелю.", seconds: 6)
     }
 
     private static func describe(_ event: SessionEvent) -> String {
@@ -718,7 +746,7 @@ extension StreamCoordinator: StreamWindowDelegate {
 
     private func reportRecording(_ message: String) {
         recordingMessage = message
-        engine?.showNotice(message.hasPrefix("Saved ") ? "Saved in Movies/Framelift" : message, seconds: 5)
+        engine?.showNotice(message.hasPrefix("Saved ") ? "Saved in Movies/Motion60" : message, seconds: 5)
     }
 
     private static func mediaName() -> String {

@@ -39,7 +39,7 @@ enum FrameGenerationCheck {
         }
     }
 
-    static func run(recording: URL? = nil) async throws -> Report {
+    static func run(recording: URL? = nil, lightweight: Bool = false) async throws -> Report {
         let frames: [CVPixelBuffer]
         if let recording {
             let securityScoped = recording.startAccessingSecurityScopedResource()
@@ -51,7 +51,7 @@ enum FrameGenerationCheck {
                 frames = try await readMovie(recording)
             }
         } else {
-            frames = try makeTestFrames()
+            frames = try makeTestFrames(lightweight: lightweight)
         }
 
         guard let first = frames.first, frames.count > 1 else { throw Failure.noFrames }
@@ -62,7 +62,7 @@ enum FrameGenerationCheck {
         let clock = ContinuousClock()
         let loadDeadline = clock.now + .seconds(15)
         while !generator.isReady(for: first) {
-            guard clock.now < loadDeadline else { throw Failure.unsupported }
+            guard !generator.failed(width: width, height: height), clock.now < loadDeadline else { throw Failure.unsupported }
             try await Task.sleep(for: .milliseconds(25))
         }
 
@@ -72,6 +72,7 @@ enum FrameGenerationCheck {
         var onTime = 0
         var preview: Pair?
         for index in 1..<frames.count {
+            try Task.checkCancellation()
             let due = start + .seconds(Double(index - 1) * interval)
             try await clock.sleep(until: due)
             let previous = frames[index - 1], current = frames[index]
@@ -166,15 +167,15 @@ enum FrameGenerationCheck {
         return frames
     }
 
-    private static func makeTestFrames() throws -> [CVPixelBuffer] {
-        let width = 1920, height = 1080
+    private static func makeTestFrames(lightweight: Bool) throws -> [CVPixelBuffer] {
+        let width = lightweight ? 1280 : 1920, height = lightweight ? 720 : 1080
         guard let pool = PixelFormats.makePool(width: width, height: height, minimum: 2) else { throw Failure.noFrames }
         return try (0..<frameLimit).map { frame in
             try Task.checkCancellation()
             var buffer: CVPixelBuffer?
             CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer)
             guard let buffer else { throw Failure.noFrames }
-            CVPixelBufferLockBaseAddress(buffer, [])
+            guard CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess else { throw Failure.noFrames }
             defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
             guard let luma = CVPixelBufferGetBaseAddressOfPlane(buffer, 0),
                   let chroma = CVPixelBufferGetBaseAddressOfPlane(buffer, 1) else { throw Failure.noFrames }
@@ -185,8 +186,13 @@ enum FrameGenerationCheck {
             for y in stride(from: 80, to: height - 80, by: 120) {
                 memset(luma + y * lumaStride, 78, lumaStride * 2)
             }
-            for y in 450..<620 { memset(luma + y * lumaStride + 100 + frame * 16, 192, 180) }
-            for y in 55..<85 { memset(luma + y * lumaStride + 1500, 224, 300) }
+            let x = width / 20 + frame * width / 120
+            for y in (height * 5 / 12)..<(height * 7 / 12) {
+                memset(luma + y * lumaStride + x, 192, width / 10)
+            }
+            for y in (height / 20)..<(height / 13) {
+                memset(luma + y * lumaStride + width * 3 / 4, 224, width / 6)
+            }
             return buffer
         }
     }

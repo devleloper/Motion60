@@ -173,8 +173,8 @@ enum InlineShaderSources {
                 return float4(g * g * g, 3.0 * f3 - 6.0 * f2 + 4.0, -3.0 * f3 + 3.0 * f2 + 3.0 * f + 1.0, f3) / 6.0;
             }
 
-            // Upscaler: Catmull-Rom luma held to the nearest 2x2 texels, plus an unsharp mask against a B-spline
-            // blur held to the 4x4 range. Chroma is bilinear, at its sited position.
+            // Upscaler: bounded Catmull-Rom luma plus a noise-aware unsharp mask. Both stay inside the nearest
+            // 2x2 range so distant contrast cannot add halos around text. Chroma stays bilinear and sited.
             fragment float4 present_sharp_fragment(PresentVertexOut in [[stage_in]],
                                                    texture2d<float> lumaTexture [[texture(0)]],
                                                    texture2d<float> chromaTexture [[texture(1)]],
@@ -205,15 +205,30 @@ enum InlineShaderSources {
                 const float mx = max(max(a, b), max(cc, d));
                 const float held = clamp(lz, mn, mx);
 
-                const float4 bx = present_bspline_weights(f.x);
-                const float4 by = present_bspline_weights(f.y);
-                const float blur = by.x * dot(r0, bx) + by.y * dot(r1, bx) + by.z * dot(r2, bx) + by.w * dot(r3, bx);
-                const float4 lo = min(min(r0, r1), min(r2, r3)), hi = max(max(r0, r1), max(r2, r3));
-                const float mn4 = min(min(lo.x, lo.y), min(lo.z, lo.w));
-                const float mx4 = max(max(hi.x, hi.y), max(hi.z, hi.w));
-                // CAS amplitude: 1 in flat or mid-contrast areas, falling to 0 near clipping / hard edges.
-                const float amp = sqrt(saturate(min(mn4, 1.0 - mx4) / max(mx4, 1e-4)));
-                const float luma = clamp(held + colour.params.x * amp * (held - blur), mn4, mx4);
+                float luma = held;
+                if (colour.params.x > 0.0) {
+                    const float4 bx = present_bspline_weights(f.x);
+                    const float4 by = present_bspline_weights(f.y);
+                    const float blur = by.x * dot(r0, bx) + by.y * dot(r1, bx) + by.z * dot(r2, bx) + by.w * dot(r3, bx);
+                    const float4 lo = min(min(r0, r1), min(r2, r3)), hi = max(max(r0, r1), max(r2, r3));
+                    const float mn4 = min(min(lo.x, lo.y), min(lo.z, lo.w));
+                    const float mx4 = max(max(hi.x, hi.y), max(hi.z, hi.w));
+
+                    // Judge contrast in expanded Y', not the texture's video-range / P010 code values.
+                    // The same scene must receive the same sharpening in 8/10-bit and full/video range.
+                    const float low = saturate(mn4 * colour.range.x + colour.range.y);
+                    const float high = saturate(mx4 * colour.range.x + colour.range.y);
+                    const float contrast = high - low;
+                    // Leave code-level fluctuations alone and avoid boosting already hard subtitle/HUD edges.
+                    const float detailGate = smoothstep(2.0 / 255.0, 8.0 / 255.0, contrast);
+                    const float edgeGate = 1.0 - smoothstep(0.25, 0.75, contrast);
+                    const float headroom = sqrt(saturate(min(low, 1.0 - high) / max(high, 1e-4)));
+                    const float delta = colour.params.x * detailGate * edgeGate * headroom * (held - blur);
+
+                    // Approach the local extrema smoothly, without crossing the nearest texels' range.
+                    const float room = delta >= 0.0 ? mx - held : held - mn;
+                    luma += delta * room / (room + abs(delta) + 1e-6);
+                }
 
                 return float4(present_yuv_to_rgb(luma, chromaTexture.sample(s, in.uv + colour.params.yz).rg, colour), 1.0);
             }

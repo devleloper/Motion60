@@ -74,6 +74,15 @@ final class AppleLLFIInterpolator: @unchecked Sendable {
     private var session: Session?
     private var configuredSize: (Int, Int)?
     private var preparingSize: (Int, Int)?
+    private var rejectedSize: (Int, Int)?
+    private var retryAfter: Double = 0
+
+    func failed(width: Int, height: Int) -> Bool {
+        lock.withLock {
+            guard let rejectedSize else { return false }
+            return rejectedSize == (width, height)
+        }
+    }
     private let keepWarm: Bool
     private var warmSession: Session?
     /// Host time (s) of the last real request and the smoothed spacing between requests.
@@ -93,8 +102,17 @@ final class AppleLLFIInterpolator: @unchecked Sendable {
 
     func prepare(width: Int, height: Int) {
         lock.lock()
-        if let s = configuredSize, s == (width, height) { lock.unlock(); return }
+        if let s = configuredSize, s == (width, height) {
+            if preparingSize != nil { generation += 1; preparingSize = nil }
+            lock.unlock()
+            return
+        }
+        if let rejectedSize, rejectedSize == (width, height), HostClock.seconds(HostClock.now()) < retryAfter {
+            lock.unlock()
+            return
+        }
         if let s = preparingSize, s == (width, height) { lock.unlock(); return }
+        rejectedSize = nil
         preparingSize = (width, height)
         generation += 1
         let gen = generation
@@ -103,6 +121,16 @@ final class AppleLLFIInterpolator: @unchecked Sendable {
     }
 
     private func configure(width: Int, height: Int, generation gen: Int) {
+        // A failed configuration must not leave this size in "preparing" forever.
+        defer {
+            lock.withLock {
+                if gen == generation, preparingSize != nil {
+                    preparingSize = nil
+                    rejectedSize = (width, height)
+                    retryAfter = HostClock.seconds(HostClock.now()) + 8
+                }
+            }
+        }
         guard Self.isSupported,
             let config = VTLowLatencyFrameInterpolationConfiguration(
                 frameWidth: width, frameHeight: height, numberOfInterpolatedFrames: 1)

@@ -1,6 +1,6 @@
 # Third-party notices
 
-Framelift as a whole is licensed under AGPL-3.0-only ([LICENSE](LICENSE)). This file lists its third-party code and assets, with upstream sources and licenses. License texts are in [licenses/](licenses/).
+Motion60, a modified version of [Framelift 1.0.5](https://github.com/talha90a1/framelift/tree/v1.0.5), as a whole is licensed under AGPL-3.0-only ([LICENSE](LICENSE)). This file lists its third-party code and assets, with upstream sources and licenses. License texts are in [licenses/](licenses/).
 
 ## Third-party source code
 
@@ -34,12 +34,6 @@ Code from the following projects has been modified for Framelift since November 
 | zlib | Provided by macOS (`/usr/lib/libz`) | zlib license (system library; not redistributed) |
 
 The license files in `licenses/` come from the installed Homebrew packages and pinned chiaki-ng submodules.
-
-## Bundled framework
-
-| Component | Upstream | License |
-| --- | --- | --- |
-| Sparkle 2.10.1 | https://github.com/sparkle-project/Sparkle, via Swift Package Manager | MIT and related permissive licenses ([licenses/sparkle.txt](licenses/sparkle.txt)) |
 
 ## Other source credits
 

@@ -5,7 +5,7 @@ import Foundation
 final class PSNCredentialStore: @unchecked Sendable {
     static let standard = PSNCredentialStore(
         directory: FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/Framelift/Credentials", isDirectory: true))
+            .appendingPathComponent("Library/Application Support/Motion60/Credentials", isDirectory: true))
 
     enum Failure: LocalizedError {
         case read, write, permissions
@@ -14,7 +14,7 @@ final class PSNCredentialStore: @unchecked Sendable {
             switch self {
             case .read: "Couldn't read the saved PlayStation sign-in. Try again or sign in again."
             case .write: "Couldn't save the PlayStation sign-in on this Mac. Check available storage and try again."
-            case .permissions: "Couldn't protect the saved PlayStation sign-in. Check the Framelift Application Support folder's permissions."
+            case .permissions: "Couldn't protect the saved PlayStation sign-in. Check the Motion60 Application Support folder's permissions."
             }
         }
     }

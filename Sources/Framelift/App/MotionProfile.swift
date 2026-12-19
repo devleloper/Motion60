@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import Foundation
+
+enum MotionProfile: String, CaseIterable, Identifiable, Equatable {
+    case smooth, light, automatic, direct
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .smooth: "1080p · 30 → 60"
+        case .light: "720p · 30 → 60"
+        case .automatic: "1080p · Авто"
+        case .direct: "1080p · без генерации"
+        }
+    }
+
+    var help: String {
+        switch self {
+        case .smooth: "Поток 30 FPS. Генерация промежуточных кадров и MetalFX для больших экранов."
+        case .light: "Поток 30 FPS с меньшей нагрузкой на Mac. Масштабирование Sharp."
+        case .automatic: "Поток 60 FPS. В локальной сети генерация включается при обнаружении пар повторов."
+        case .direct: "Поток 60 FPS без интерполяции. Подходит для игр с собственной частотой 60 FPS."
+        }
+    }
+
+    /// Set only the picture options owned by the preset, retaining the selected network and display.
+    func apply(to settings: inout StreamSettings) {
+        let preset: StreamPreset
+        switch self {
+        case .smooth: preset = .p1080fps30
+        case .light: preset = .p720fps30
+        case .automatic, .direct: preset = .p1080fps60
+        }
+        preset.apply(to: &settings)
+        settings.generateFrames = self != .direct
+        settings.upscaler = (self == .smooth || self == .automatic) ? .metalFX : .sharp
+        settings.sharpness = self == .light ? 0.45 : 0.35
+        settings.sceneCutFallback = true
+        settings.blendFallback = false
+        if self != .direct { settings.protectSubtitles = true }
+    }
+
+    static func matching(_ settings: StreamSettings) -> MotionProfile? {
+        allCases.first { profile in
+            var candidate = settings
+            profile.apply(to: &candidate)
+            if candidate.upscaler == .metalFX { candidate.sharpness = settings.sharpness }
+            return candidate == settings
+        }
+    }
+}
+
+/// Tests interpolation throughput only. Decoding, presentation, network and input are not measured here.
+struct MotionTrial: Equatable {
+    let height: Int
+    let attempted: Int
+    let onTime: Int
+    let p95: Double?
+    var qualifies: Bool {
+        guard attempted >= 45, (0...attempted).contains(onTime), let p95, p95.isFinite, p95 > 0 else { return false }
+        return Double(onTime) / Double(attempted) >= 0.97 && p95 <= 26
+    }
+
+    static func recommendation(_ trials: [Self]) -> MotionProfile {
+        if trials.contains(where: { $0.height == 1080 && $0.qualifies }) { return .smooth }
+        if trials.contains(where: { $0.height == 720 && $0.qualifies }) { return .light }
+        return .direct
+    }
+}
+
+/// Sample the display callback counters at most once per second. The window holds only numbers.
+struct MotionHistory: Equatable {
+    struct Point: Equatable {
+        let displayed: Double
+        let generated: Double
+        let videoMs: Double
+        let gapMs: Double?
+        let refreshHz: Double
+        let lostFraction: Double?
+        let enabled: Bool
+        let source30: Bool
+        var requestedScale: Upscaler = .sharp
+        var encodedScale: UpscaleMethod = .bilinear
+        var sourceHeight: UInt32 = 1080
+        var real: Double { max(0, displayed - generated) }
+    }
+
+    enum Advice: Equatable {
+        case warming, display, network, generator, pacing, direct, stable
+        var title: String {
+            switch self {
+            case .warming: "Собираю данные с экрана…"
+            case .display: "Для 60 FPS выбери на мониторе частоту от 60 Гц."
+            case .network: "Есть потери пакетов. Снизь битрейт или подключи PS5 по Ethernet."
+            case .generator: "Мало промежуточных кадров. Проверь режим 720p с генерацией."
+            case .pacing: "Кадры идут неровно. Сравни Sharp с MetalFX и проверь режим 60 или 120 Гц."
+            case .direct: "Идут только исходные кадры."
+            case .stable: "Вывод близок к 60 FPS."
+            }
+        }
+    }
+
+    private(set) var points: [Point] = []
+    private var lastTimestamp: Double?
+    private(set) var live = false
+    mutating func suspendLive() { live = false }
+    mutating func expireIfStale(now: Double) {
+        guard let lastTimestamp, now.isFinite, now >= lastTimestamp, now - lastTimestamp <= 1.75 else {
+            live = false
+            return
+        }
+    }
+    var meanFPS: Double? {
+        guard !points.isEmpty else { return nil }
+        return points.reduce(0.0) { $0 + $1.displayed } / Double(points.count)
+    }
+
+    mutating func append(_ sample: Point, measuredAt: Double, now: Double) {
+        expireIfStale(now: now)
+        guard measuredAt.isFinite, now.isFinite, measuredAt > (lastTimestamp ?? 0),
+              (0...0.8).contains(now - measuredAt), sample.displayed.isFinite, sample.videoMs.isFinite,
+              sample.displayed >= 0, (0...sample.displayed).contains(sample.generated) else { return }
+        if let lastTimestamp, measuredAt - lastTimestamp > 2.5 { points.removeAll(keepingCapacity: true) }
+        lastTimestamp = measuredAt
+        live = true
+        points.append(sample)
+        if points.count > 60 { points.removeFirst(points.count - 60) }
+    }
+
+    var advice: Advice {
+        let recent = points.suffix(5)
+        guard recent.count >= 3 else { return .warming }
+        if recent.filter({ $0.refreshHz > 0 && $0.refreshHz < 59 }).count >= 3 { return .display }
+        if recent.filter({ ($0.lostFraction ?? 0) > 0.01 }).count >= 3 { return .network }
+        if recent.filter({ $0.enabled && $0.source30 && $0.generated < 26 && $0.real >= 28 }).count >= 3 {
+            return .generator
+        }
+        if recent.last?.enabled == false { return .direct }
+        if recent.filter({ $0.displayed < 58 || ($0.gapMs ?? 0) > 25 }).count >= 3 { return .pacing }
+        if recent.filter({ $0.displayed >= 58 }).count >= 3 { return .stable }
+        return .warming
+    }
+
+    var csv: String {
+        func number(_ x: Double?) -> String {
+            guard let x, x.isFinite else { return "" }
+            return String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), x)
+        }
+        var lines = ["sample,displayed_fps,real_fps,generated_fps,mac_video_p50_ms,gap_p95_ms,refresh_hz,packet_loss_fraction,generation_enabled,requested_fps,requested_height,requested_scaler,last_encoded_scaler"]
+        for (index, p) in points.enumerated() {
+            let fields: [String] = [String(index + 1), number(p.displayed), number(p.real), number(p.generated),
+                                    number(p.videoMs), number(p.gapMs), number(p.refreshHz), number(p.lostFraction),
+                                    p.enabled ? "1" : "0", p.source30 ? "30" : "60", String(p.sourceHeight),
+                                    p.requestedScale.rawValue, p.encodedScale.rawValue]
+            lines.append(fields.joined(separator: ","))
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+}

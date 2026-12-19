@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<!-- Not sandboxed: the app talks raw UDP/TCP to the PS5 (discovery broadcast, Takion, wake), reads
-	     controllers and writes debug logs to ~/Library/Logs/Framelift. Ad-hoc signed without the hardened runtime,
+	     controllers and writes debug logs to ~/Library/Logs/Motion60. Ad-hoc signed without the hardened runtime,
 	     so no further entitlements are needed. -->
 	<key>com.apple.security.app-sandbox</key>
 	<false/>

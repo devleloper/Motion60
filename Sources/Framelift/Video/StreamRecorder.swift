@@ -5,7 +5,7 @@ enum VideoRecording {
     static let defaultsKey = "framelift.recordVideo.v1"
 
     static var root: URL {
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Movies/Framelift", isDirectory: true)
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Movies/Motion60", isDirectory: true)
     }
 
     static func stored(_ defaults: UserDefaults = .standard) -> Bool {

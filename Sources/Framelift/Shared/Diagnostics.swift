@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Per-frame pipeline tracing to ~/Library/Logs/Framelift/<session>/ (frames.csv, events.log) and os_signpost.
+// Per-frame pipeline tracing to ~/Library/Logs/Motion60/<session>/ (frames.csv, events.log) and os_signpost.
 // Only with "Debug logs" on; otherwise every call returns after one bool check. Writes are batched every 500 ms.
 import Foundation
 import os
@@ -33,8 +33,8 @@ final class Diagnostics: @unchecked Sendable {
         var complete: Bool { stamps[Stage.realPresented.rawValue] != 0 }
     }
 
-    static let signposter = OSSignposter(subsystem: "com.framelift.mac", category: "Pipeline")
-    static let log = Logger(subsystem: "com.framelift.mac", category: "Pipeline")
+    static let signposter = OSSignposter(subsystem: "local.motion60.ps5", category: "Pipeline")
+    static let log = Logger(subsystem: "local.motion60.ps5", category: "Pipeline")
 
     private let lock = NSLock()
     private var open: [UInt64: FrameRecord] = [:]

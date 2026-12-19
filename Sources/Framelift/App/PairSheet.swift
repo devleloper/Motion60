@@ -23,35 +23,35 @@ struct PairSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Pair a PS5").font(.title2.bold())
+            Text("Привязка PS5").font(.title2.bold())
 
             Form {
-                TextField("Console IP address", text: $host, prompt: Text("192.168.1.20"))
-                LabeledContent("PlayStation account") {
+                TextField("IP-адрес PS5", text: $host, prompt: Text("192.168.1.20"))
+                LabeledContent("Аккаунт PSN") {
                     VStack(alignment: .leading, spacing: 8) {
                         if accountID.isEmpty {
-                            Text("Choose the account used on your PS5").foregroundStyle(.secondary)
+                            Text("Выбери аккаунт, открытый на PS5").foregroundStyle(.secondary)
                         } else {
-                            Label(onlineID.isEmpty ? "Account ID entered" : "Pairing as \(onlineID)", systemImage: "checkmark.circle.fill")
+                            Label(onlineID.isEmpty ? "ID введён" : "Аккаунт \(onlineID)", systemImage: "checkmark.circle.fill")
                                 .foregroundStyle(.green)
                                 .lineLimit(1)
                         }
                         HStack(spacing: 8) {
-                            Button(accountID.isEmpty ? "Sign in with PlayStation" : "Sign In Again") { showSignIn = true }
+                            Button(accountID.isEmpty ? "Войти через PlayStation" : "Войти снова") { showSignIn = true }
                             if !accountID.isEmpty {
-                                Button("Clear Account") { signOut() }
+                                Button("Очистить") { signOut() }
                             }
-                            Button(manualAccount ? "Hide ID" : "Enter ID…") { manualAccount.toggle() }
-                                .help("Paste an account id manually (for example from chiaki-ng's psn-account-id script)")
+                            Button(manualAccount ? "Скрыть ID" : "Ввести ID…") { manualAccount.toggle() }
+                                .help("Введи числовой ID аккаунта PSN или его представление в Base64")
                         }
 
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if manualAccount {
-                    TextField("PSN account ID", text: $accountID, prompt: Text("Base64 (ends in =) or decimal"))
+                    TextField("ID аккаунта PSN", text: $accountID, prompt: Text("Число или Base64 (оканчивается знаком =)"))
                 }
-                TextField("PIN", text: $pin, prompt: Text("8 digits"))
+                TextField("PIN", text: $pin, prompt: Text("8 цифр"))
                     .onChange(of: pin) { _, value in
                         let digits = String(value.filter(\.isNumber).prefix(8))
                         if digits != value { pin = digits }
@@ -60,8 +60,8 @@ struct PairSheet: View {
             .disabled(isPairing)
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("On the PS5, open **Settings › System › Remote Play › Pair Device** to get the PIN.")
-                Text("Use the PlayStation account that opened **Pair Device** on the PS5.")
+                Text("На PS5 открой **Настройки › Система › Дистанционная игра › Привязать устройство**. На экране появится код из 8 цифр.")
+                Text("Войди в тот же аккаунт, который открыл код привязки на консоли.")
             }
             .font(.callout)
             .foregroundStyle(.secondary)
@@ -73,17 +73,17 @@ struct PairSheet: View {
             }
 
             HStack {
-                if isPairing { ProgressView().controlSize(.small); Text("Pairing…") }
+                if isPairing { ProgressView().controlSize(.small); Text("Привязка…") }
                 Spacer()
-                Button("Cancel", role: .cancel) { pairingTask?.cancel(); dismiss() }
+                Button("Отменить", role: .cancel) { pairingTask?.cancel(); dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button("Pair") { pairingTask = Task { await pair() } }
+                Button("Привязать") { pairingTask = Task { await pair() } }
                     .keyboardShortcut(.defaultAction)
                     .disabled(!canPair)
             }
         }
         .padding(20)
-        .frame(width: 540)
+        .frame(width: 600)
         .sheet(isPresented: $showSignIn) {
             PSNSignInSheet { account in
                 signedInAccountID = account.accountIDBase64
@@ -120,7 +120,7 @@ struct PairSheet: View {
         guard let account = PSNAccount.decode(base64OrDecimal: accountID.trimmingCharacters(in: .whitespacesAndNewlines)),
             account.count == 8
         else {
-            error = "Enter an 8-byte account ID in Base64 or decimal."
+            error = "Укажи 8-байтовый ID аккаунта в Base64 или в виде числа."
             return
         }
         isPairing = true

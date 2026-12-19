@@ -1,28 +1,19 @@
-# Contributing to Framelift
+# Motion60 development
 
-Follow the [Code of Conduct](CODE_OF_CONDUCT.md). Use the [security policy](SECURITY.md) to report vulnerabilities privately.
+This branch is a local customization of Framelift. Upstream documentation is preserved in Git at v1.0.5.
+Please reproduce issues with the unmodified release before reporting them to upstream maintainers.
 
 ## Development setup
 
-You need:
-
-- A Mac with Apple Silicon running macOS 27.
-- Xcode. The project is developed and tested with the macOS 27 SDK.
-- Homebrew, CMake and Python 3.
-- A PS5 on your local network, to test streaming. Unit tests do not need one.
-
-Build the chiaki-ng library once, then the app:
+Build on an Apple Silicon Mac with Xcode and Homebrew. macOS 27 is recommended. The deployment target of 26 is experimental. An actual PS5 is needed to test streaming.
 
 ```bash
-scripts/build_chiaki.sh            # pinned chiaki-ng and Veyra into third_party/, patches applied, libchiaki built
-scripts/bundle_app.sh              # release build, dist/Framelift.app
-scripts/bundle_app.sh --debug      # debug build
-scripts/bundle_app.sh --install    # also replace /Applications/Framelift.app
+zsh scripts/install.sh --build-only  # build library dependencies and dist/Motion60.app
+zsh scripts/bundle_app.sh --debug    # rebuild with a debug binary
+zsh scripts/bundle_app.sh --install  # rebuild and install in ~/Applications
 ```
 
-Run `scripts/build_chiaki.sh` again after you change a file in `scripts/patches/` or the pins in that script.
-
-The scripts use `/Applications/Xcode.app` unless you set `DEVELOPER_DIR`. Set it for plain `swift` commands too if your default toolchain is not that Xcode:
+The installer detects Xcode. If you need to specify a developer directory for direct Swift commands, use the path of the same Xcode installation.
 
 ```bash
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer

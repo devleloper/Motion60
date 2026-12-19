@@ -8,7 +8,7 @@ import FrameliftCore
     @Test func measureConnection() async throws {
         let env = ProcessInfo.processInfo.environment
         guard let output = env["FRAMELIFT_NETWORK_REPORT"] else { return }
-        let store = ConsoleStore(defaults: UserDefaults(suiteName: "com.framelift.mac")!)
+        let store = ConsoleStore(defaults: UserDefaults(suiteName: "local.motion60.ps5")!)
         let found = await ConsoleDiscovery.discover(timeout: 2)
         let console = try #require(store.consoles.first)
         let host = found.first(where: { $0.id == console.id })?.address ?? console.host

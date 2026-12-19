@@ -27,7 +27,7 @@ final class DualSensePairing: NSObject, ObservableObject {
     private var repairTask: Task<Void, Never>?
     private var generation = 0
     private var timeout: Task<Void, Never>?
-    private let log = Logger(subsystem: "com.framelift.mac", category: "Bluetooth")
+    private let log = Logger(subsystem: "local.motion60.ps5", category: "Bluetooth")
 
     func search() {
         cancel()

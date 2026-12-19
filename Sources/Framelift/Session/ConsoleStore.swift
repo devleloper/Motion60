@@ -97,10 +97,10 @@ final class ConsoleStore: ObservableObject {
         defaults.set(data, forKey: listKey)
     }
 
-    /// ~/Library/Application Support/Framelift/Consoles, readable only by this user.
+    /// ~/Library/Application Support/Motion60/Consoles, readable only by this user.
     private static let keysDirectory: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return base.appendingPathComponent("Framelift/Consoles", isDirectory: true)
+        return base.appendingPathComponent("Motion60/Consoles", isDirectory: true)
     }()
 
     private static func keysFile(_ id: String) -> URL { keysDirectory.appendingPathComponent("\(id).keys") }

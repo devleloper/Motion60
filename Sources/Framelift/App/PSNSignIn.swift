@@ -200,7 +200,7 @@ final class BrowserSignInWatcher {
                 let result = NSAppleScript(source: browser.urlScript)?.executeAndReturnError(&error)
                 if let error, (error[NSAppleScript.errorNumber] as? Int) == -1743 {
                     self.denied = true
-                    onError("Allow Framelift to control \(browser.name) in System Settings › Privacy & Security › Automation, or copy the address (⌘L, ⌘C).")
+                    onError("Allow Motion60 to control \(browser.name) in System Settings › Privacy & Security › Automation, or copy the address (⌘L, ⌘C).")
                     return
                 }
                 guard let text = result?.stringValue, let url = URL(string: text) else { return }
