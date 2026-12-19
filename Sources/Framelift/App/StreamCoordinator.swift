@@ -545,7 +545,9 @@ final class StreamCoordinator: ObservableObject {
                 gapMs: t.gapP95Ms, refreshHz: t.displayHz,
                 lostFraction: count > 0 ? Double(stats.packets_lost) / count : nil,
                 enabled: settings.generateFrames, source30: settings.streamFPS == 30,
-                requestedScale: settings.upscaler, encodedScale: t.encodedScale, sourceHeight: settings.height)
+                requestedScale: settings.upscaler, encodedScale: t.encodedScale, sourceHeight: settings.height,
+                inputW: t.inputW, inputH: t.inputH, outputW: t.outputW, outputH: t.outputH,
+                visible: t.visible, submitted: t.submitted, panelHz: t.panelHz)
             motionHistory.append(sample, measuredAt: t.measuredAt, now: HostClock.seconds(now))
         }
         noteLoss(received: stats.packets_received, lost: stats.packets_lost, now: now)

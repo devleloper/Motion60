@@ -90,13 +90,31 @@ struct MotionProfileTests {
         #expect(verdict(point(hz: 59.94)) == .stable)
     }
 
+    @Test func distinguishesHiddenAndVisibleStalls() {
+        var log = MotionHistory()
+        var sample = point(0, generated: 0)
+        sample.inputW = 1920
+        sample.inputH = 1080
+        sample.outputW = 3840
+        sample.outputH = 2160
+        sample.visible = false
+        log.append(sample, measuredAt: 1, now: 1.1)
+        #expect(log.advice == .hidden)
+        #expect(sample.dimensions == "1920×1080 → 3840×2160")
+        sample.visible = true
+        log.append(sample, measuredAt: 2, now: 2.1)
+        log.append(sample, measuredAt: 3, now: 3.1)
+        #expect(log.advice == .stalled)
+        #expect(log.csv.contains(",1920,1080,3840,2160,1,"))
+    }
+
     @Test func boundedReportPreservesRealGeneratedSplitAndCSVFormat() {
         var log = MotionHistory()
         for i in 1...85 { log.append(point(59, generated: 29), measuredAt: Double(i), now: Double(i) + 0.1) }
         #expect(log.points.count == 60 && log.meanFPS == 59)
         let csv = log.csv.split(separator: "\n")
         #expect(csv.count == 61)
-        #expect(csv.allSatisfy { $0.split(separator: ",", omittingEmptySubsequences: false).count == 13 })
+        #expect(csv.allSatisfy { $0.split(separator: ",", omittingEmptySubsequences: false).count == 20 })
         #expect(csv[1].hasPrefix("1,59.000,30.000,29.000,42.400,16.700"))
     }
 }

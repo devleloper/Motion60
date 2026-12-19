@@ -1,5 +1,9 @@
 # Changelog
 
+## Motion60 1.1.1 - 2026-12-20
+
+Optional 60 Hz callback pacing, actual input and drawable dimensions, window visibility and submission counters in reports. Pending Mac testing.
+
 ## Motion60 1.1.0 - 2026-12-19
 
 Personal source build based on Framelift 1.0.5. Native validation on an Apple Silicon Mac is pending.

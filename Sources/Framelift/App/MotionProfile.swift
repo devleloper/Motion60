@@ -81,13 +81,22 @@ struct MotionHistory: Equatable {
         var requestedScale: Upscaler = .sharp
         var encodedScale: UpscaleMethod = .bilinear
         var sourceHeight: UInt32 = 1080
+        var inputW = 0, inputH = 0, outputW = 0, outputH = 0
+        var visible: Bool? = nil
+        var submitted = 0.0, panelHz = 0.0
+        var dimensions: String {
+            guard inputW > 0, outputW > 0 else { return "Ожидание кадра" }
+            return "\(inputW)×\(inputH) → \(outputW)×\(outputH)"
+        }
         var real: Double { max(0, displayed - generated) }
     }
 
     enum Advice: Equatable {
-        case warming, display, network, generator, pacing, direct, stable
+        case hidden, stalled, warming, display, network, generator, pacing, direct, stable
         var title: String {
             switch self {
+            case .hidden: "Окно игры скрыто. Вернись к трансляции для замера."
+            case .stalled: "Нет подтверждений показа кадров. Проверь видимость окна и подключение."
             case .warming: "Собираю данные с экрана…"
             case .display: "Для 60 FPS выбери на мониторе частоту от 60 Гц."
             case .network: "Есть потери пакетов. Снизь битрейт или подключи PS5 по Ethernet."
@@ -128,6 +137,8 @@ struct MotionHistory: Equatable {
 
     var advice: Advice {
         let recent = points.suffix(5)
+        if recent.last?.visible == false { return .hidden }
+        if recent.count >= 2 && recent.suffix(2).allSatisfy({ $0.displayed == 0 }) { return .stalled }
         guard recent.count >= 3 else { return .warming }
         if recent.filter({ $0.refreshHz > 0 && $0.refreshHz < 59 }).count >= 3 { return .display }
         if recent.filter({ ($0.lostFraction ?? 0) > 0.01 }).count >= 3 { return .network }
@@ -145,12 +156,14 @@ struct MotionHistory: Equatable {
             guard let x, x.isFinite else { return "" }
             return String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), x)
         }
-        var lines = ["sample,displayed_fps,real_fps,generated_fps,mac_video_p50_ms,gap_p95_ms,refresh_hz,packet_loss_fraction,generation_enabled,requested_fps,requested_height,requested_scaler,last_encoded_scaler"]
+        var lines = ["sample,displayed_fps,real_fps,generated_fps,mac_video_p50_ms,gap_p95_ms,refresh_hz,packet_loss_fraction,generation_enabled,requested_fps,requested_height,requested_scaler,last_encoded_scaler,input_width,input_height,drawable_width,drawable_height,window_visible,submitted_fps,panel_hz"]
         for (index, p) in points.enumerated() {
             let fields: [String] = [String(index + 1), number(p.displayed), number(p.real), number(p.generated),
                                     number(p.videoMs), number(p.gapMs), number(p.refreshHz), number(p.lostFraction),
                                     p.enabled ? "1" : "0", p.source30 ? "30" : "60", String(p.sourceHeight),
-                                    p.requestedScale.rawValue, p.encodedScale.rawValue]
+                                    p.requestedScale.rawValue, p.encodedScale.rawValue,
+                                    String(p.inputW), String(p.inputH), String(p.outputW), String(p.outputH),
+                                    p.visible.map { $0 ? "1" : "0" } ?? "", number(p.submitted), number(p.panelHz)]
             lines.append(fields.joined(separator: ","))
         }
         return lines.joined(separator: "\n") + "\n"

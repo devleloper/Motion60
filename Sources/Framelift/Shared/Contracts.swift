@@ -264,6 +264,9 @@ final class Telemetry: @unchecked Sendable {
     struct Snapshot: Sendable {
         var sourceFPS: Double = 0
         var measuredAt: Double = 0
+        var inputW = 0, inputH = 0, outputW = 0, outputH = 0
+        var visible: Bool? = nil
+        var submitted = 0.0, panelHz = 0.0
         var encodedScale: UpscaleMethod = .bilinear
         var gapP95Ms: Double?
         var displayedFPS: Double = 0

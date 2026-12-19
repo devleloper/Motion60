@@ -108,7 +108,7 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
         if let d = view.display { displayHz = d.refreshHz }
         view.client = self
         // The link runs at the panel's own rate; the pacer places output on that grid.
-        DispatchQueue.main.async { view.preferSixtyHz = false }
+        DispatchQueue.main.async { view.preferSixtyHz = UserDefaults.standard.bool(forKey: "motion60.lockCallback60") }
         perform {
             self.pacer.reset()
             self.rebuildBackends()
@@ -624,6 +624,14 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
         let label = gateReason
         telemetry.update { t in
             t.measuredAt = now
+            let dims = view.lastDimensions
+            t.inputW = dims.iw
+            t.inputH = dims.ih
+            t.outputW = dims.ow
+            t.outputH = dims.oh
+            t.visible = view.visibleForStats
+            t.submitted = s.submitted
+            t.panelHz = displayHz
             t.encodedScale = view.lastUpscaleMethod
             t.gapP95Ms = s.presentation.p95Ms
             t.displayedFPS = s.displayed
@@ -738,6 +746,10 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
             HUDLine(text: "Mac video \(Int(s.latencyP50.rounded())) ms  ML \(Int(s.interpP50.rounded())) ms"),
             HUDLine(text: String(format: "%.0f Mbps  lost %llu", net.bitrateKbps / 1000, net.packetsLost) + "  " + view.lastUpscaleMethod.label),
         ]
+        let dims = view.lastDimensions
+        if dims.ow > 0 {
+            lines.append(HUDLine(text: String(format: "%dx%d -> %dx%d  %.1f Hz", dims.iw, dims.ih, dims.ow, dims.oh, hz)))
+        }
         if let p95 = s.presentation.p95Ms, let maximum = s.presentation.maximumMs {
             lines.append(HUDLine(text: String(format: "Submit %.0f  gaps p95 %.1f max %.1f ms", s.submitted, p95, maximum)))
         }

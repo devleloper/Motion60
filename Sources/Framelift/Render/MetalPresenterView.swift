@@ -109,6 +109,7 @@ final class MetalPresenterView: NSView {
     var sharpness: Float = Float(StreamSettingsLimits.defaultSharpness)
     var upscaler: Upscaler = .sharp
     /// Method the last present used (render thread).
+    private(set) var lastDimensions = (iw: 0, ih: 0, ow: 0, oh: 0)
     private(set) var lastUpscaleMethod: UpscaleMethod = .bilinear
     private var lastUpscaleLog: Double = 0
     /// Colour handling (any thread; applied on the next present). Follows the app setting stored
@@ -134,6 +135,8 @@ final class MetalPresenterView: NSView {
     private var viewLink: CADisplayLink?
     private var screenObserver: NSObjectProtocol?
     private var visibilityObservers: [NSObjectProtocol] = []
+    private var _visibleForStats: Bool?
+    var visibleForStats: Bool? { stateLock.withLock { _visibleForStats } }
     private var _visibility = "visible=? active=? space=? key=?"
     private var lastVisible: Bool?
     private var lastSlowDrawableLog: Double = 0
@@ -291,6 +294,7 @@ final class MetalPresenterView: NSView {
         let summary = "visible=\(visible ? 1 : 0) active=\(NSApp.isActive ? 1 : 0) space=\(window.isOnActiveSpace ? 1 : 0) key=\(window.isKeyWindow ? 1 : 0)"
         let changed = stateLock.withLock { () -> Bool in
             let changed = summary != _visibility
+            _visibleForStats = visible
             _visibility = summary
             return changed
         }
@@ -332,7 +336,10 @@ final class MetalPresenterView: NSView {
         link.preferredFrameRateRange = rateRange
         viewLink = link
         renderThread.addDisplayLink { link.add(to: $0, forMode: .default) }
-        stateLock.withLock { _screenRefresh = 1 / effectiveHz }
+        stateLock.withLock {
+            _screenRefresh = 1 / effectiveHz
+            _requestedHalfRate = effectiveHz != hz
+        }
         lastTarget = 0
         measuredRefresh = 0
         client?.presenterScreenChanged(self, display: info)
@@ -355,7 +362,15 @@ final class MetalPresenterView: NSView {
     @objc private func viewLinkFired(_ link: CADisplayLink) {
         let target = link.targetTimestamp
         var r = refresh(for: target)
-        if link.duration > 0.002 && link.duration < 0.05 { r = link.duration }
+        // Base display duration may still be 1/120 when callbacks were requested at 60.
+        if stateLock.withLock({ _requestedHalfRate }) {
+            let callbackInterval = target - link.timestamp
+            if callbackInterval > 0.002 && callbackInterval < 0.05 && callbackInterval <= 1.1 * r {
+                r = callbackInterval
+            }
+        } else if link.duration > 0.002 && link.duration < 0.05 {
+            r = link.duration
+        }
         client?.presenter(self, tick: DisplayTick(targetTime: target, refresh: r, drawable: nil))
     }
 
@@ -416,6 +431,7 @@ final class MetalPresenterView: NSView {
                 input, into: drawable.texture, commandBuffer: cb,
                 hud: hudVisible ? hud?.texture : nil)
         else { return false }
+        lastDimensions = (CVPixelBufferGetWidth(frame), CVPixelBufferGetHeight(frame), drawable.texture.width, drawable.texture.height)
         let method = enhanced == nil ? encodedMethod : UpscaleMethod.appleML
         if method != lastUpscaleMethod {
             lastUpscaleMethod = method

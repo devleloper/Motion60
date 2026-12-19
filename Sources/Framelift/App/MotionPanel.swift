@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 struct MotionPanel: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var coordinator: StreamCoordinator
+    @AppStorage("motion60.lockCallback60") private var lockCallback60 = false
     @State private var showCalibration = false
     @State private var showReport = false
     let busy: Bool
@@ -50,6 +51,9 @@ struct MotionPanel: View {
                 HStack(spacing: 12) {
                     displayPicker
                     Spacer(minLength: 0)
+                    Toggle("Ритм 60", isOn: $lockCallback60)
+                        .toggleStyle(.checkbox).disabled(busy)
+                        .help("Запросить 60 вызовов в секунду на экране 120 Гц со следующего подключения")
                     Toggle("На весь экран", isOn: $model.settings.fullscreen)
                         .toggleStyle(.checkbox)
                         .disabled(busy)
@@ -153,6 +157,7 @@ private struct MotionReport: View {
             Text("Плавность игры").font(.title2.bold())
             if let point = history.points.last {
                 MotionMetrics(point: point)
+                Text(point.dimensions).font(.headline.monospacedDigit())
                 Text("Последний замер · Задержка видео от получения на Mac до показа кадра, без времени отклика PS5.")
                     .font(.caption).foregroundStyle(.secondary)
             }
