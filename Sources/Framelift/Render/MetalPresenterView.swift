@@ -143,6 +143,7 @@ final class MetalPresenterView: NSView {
     private let stateLock = NSLock()
     private var _display: DisplayInfo?
     private var _drawableSize = CGSize.zero
+    private var _requestedHalfRate = false
     private var _screenRefresh: Double = 1.0 / 60
     private var lastTarget: Double = 0
     private var measuredRefresh: Double = 0

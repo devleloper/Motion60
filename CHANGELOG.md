@@ -1,5 +1,9 @@
 # Changelog
 
+## Motion60 1.1.2 - 2026-12-20
+
+Declare the missing display-link rate flag in MetalPresenterView to fix the arm64 Swift compilation error in 1.1.1.
+
 ## Motion60 1.1.1 - 2026-12-20
 
 Optional 60 Hz callback pacing, actual input and drawable dimensions, window visibility and submission counters in reports. Pending Mac testing.
