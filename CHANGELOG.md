@@ -1,5 +1,9 @@
 # Changelog
 
+## Motion60 1.2.0 - 2026-12-20
+
+Independent QHD and UHD drawable targets, aspect-fit layout, two QHD shortcuts and labeled last visible reading. Native Mac testing pending.
+
 ## Motion60 1.1.2 - 2026-12-20
 
 Declare the missing display-link rate flag in MetalPresenterView to fix the arm64 Swift compilation error in 1.1.1.

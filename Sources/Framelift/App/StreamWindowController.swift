@@ -81,6 +81,21 @@ final class StreamWindowController: NSObject, NSWindowDelegate {
         presenterView.autoresizingMask = [.width, .height]
         presenterView.frame = container.bounds
         container.addSubview(presenterView)
+        if presenterView.fixedPixels != nil {
+            // Keep a fixed 16:9 drawable undistorted even on a 16:10 or ultrawide display.
+            let v = presenterView
+            v.translatesAutoresizingMaskIntoConstraints = false
+            let fillWidth = v.widthAnchor.constraint(equalTo: container.widthAnchor)
+            fillWidth.priority = .defaultHigh
+            NSLayoutConstraint.activate([
+                v.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+                v.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+                v.widthAnchor.constraint(equalTo: v.heightAnchor, multiplier: 16.0 / 9.0),
+                v.widthAnchor.constraint(lessThanOrEqualTo: container.widthAnchor),
+                v.heightAnchor.constraint(lessThanOrEqualTo: container.heightAnchor),
+                fillWidth
+            ])
+        }
         window.contentView = container
 
     }

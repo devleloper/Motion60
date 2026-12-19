@@ -1,6 +1,35 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import Foundation
 
+enum OutputResolution: Int, CaseIterable {
+    case automatic = 0, qhd = 1440, uhd = 2160
+    static let key = "motion60.outputHeight"
+    var label: String {
+        switch self {
+        case .automatic: "Авто · по окну"
+        case .qhd: "2K · 2560×1440"
+        case .uhd: "4K · 3840×2160"
+        }
+    }
+    var pixels: CGSize? {
+        guard self != .automatic else { return nil }
+        return CGSize(width: rawValue * 16 / 9, height: rawValue)
+    }
+    static func stored(_ defaults: UserDefaults = .standard) -> Self {
+        Self(rawValue: defaults.integer(forKey: key)) ?? .automatic
+    }
+    static func configureQHD60(_ settings: inout StreamSettings, interpolation: Bool) {
+        if interpolation {
+            MotionProfile.smooth.apply(to: &settings)
+        } else {
+            MotionProfile.direct.apply(to: &settings)
+            settings.upscaler = .metalFX
+        }
+        settings.showOverlay = true
+        settings.fullscreen = true
+    }
+}
+
 enum MotionProfile: String, CaseIterable, Identifiable, Equatable {
     case smooth, light, automatic, direct
     var id: String { rawValue }
@@ -118,6 +147,7 @@ struct MotionHistory: Equatable {
             return
         }
     }
+    var lastVisiblePoint: Point? { points.last { $0.visible == true } }
     var meanFPS: Double? {
         guard !points.isEmpty else { return nil }
         return points.reduce(0.0) { $0 + $1.displayed } / Double(points.count)

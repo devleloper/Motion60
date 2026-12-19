@@ -94,6 +94,8 @@ enum DisplayBuffering: String, CaseIterable, Identifiable {
 }
 
 final class MetalPresenterView: NSView {
+    // Fixed for this session so window layout and the drawable always agree.
+    let fixedPixels = OutputResolution.stored().pixels
     weak var client: PresenterClient?
     /// From the "Display buffers" setting (DisplayBuffering), applied live.
     private static var drawableCount: Int { DisplayBuffering.stored().drawableCount }
@@ -240,7 +242,7 @@ final class MetalPresenterView: NSView {
         guard let metalLayer else { return }
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         metalLayer.contentsScale = scale
-        let size = CGSize(width: max(1, bounds.width * scale), height: max(1, bounds.height * scale))
+        let size = fixedPixels ?? CGSize(width: max(1, bounds.width * scale), height: max(1, bounds.height * scale))
         stateLock.withLock { _drawableSize = size }
         if metalLayer.drawableSize != size { metalLayer.drawableSize = size }
     }

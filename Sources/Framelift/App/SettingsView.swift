@@ -9,6 +9,7 @@ struct SettingsView: View {
     @AppStorage(DebugLogs.defaultsKey) private var debugLogs = DebugLogs.enabledByDefault
     @AppStorage(VideoRecording.defaultsKey) private var recordVideo = false
     @AppStorage(DisplayBuffering.defaultsKey) private var buffering: DisplayBuffering = .triple
+    @AppStorage(OutputResolution.key) private var outputHeight = 0
     @State private var hasSessionLogs = false
     @State private var confirmDeleteLogs = false
     @State private var deleteError: String?
@@ -71,7 +72,13 @@ struct SettingsView: View {
                 Toggle("Apple ML · генерация кадров", isOn: $model.settings.generateFrames)
                     .disabled(!AppleLLFIInterpolator.isSupported)
                 if !AppleLLFIInterpolator.isSupported { Text("На этом Mac модель недоступна.").settingsHelp() }
-                Picker("Разрешение и FPS", selection: presetBinding) {
+                Picker("Вывод Mac", selection: $outputHeight) {
+                    ForEach(OutputResolution.allCases, id: \.rawValue) { option in
+                        Text(option.label).tag(option.rawValue)
+                    }
+                }
+                Text("Размер кадра Metal после масштабирования. Применяется при подключении.").settingsHelp()
+                Picker("Поток с PS5", selection: presetBinding) {
                     ForEach(Self.presets) { Text($0.description(generating: model.settings.generateFrames)).tag($0) }
                 }
                 LabeledContent("Битрейт до") {

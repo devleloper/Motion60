@@ -4,6 +4,33 @@ import Testing
 @testable import Framelift
 
 struct MotionProfileTests {
+    @Test func outputResolutionIsSeparateFromTransport() {
+        #expect(OutputResolution.automatic.pixels == nil)
+        #expect(OutputResolution.qhd.pixels == CGSize(width: 2560, height: 1440))
+        #expect(OutputResolution.uhd.pixels == CGSize(width: 3840, height: 2160))
+        var s = StreamSettings()
+        s.targetDisplayID = 7
+        for interpolate in [true, false] {
+            OutputResolution.configureQHD60(&s, interpolation: interpolate)
+            #expect(s.height == 1080 && s.width == 1920)
+            #expect(s.streamFPS == (interpolate ? 30 : 60))
+            #expect(s.generateFrames == interpolate && s.upscaler == .metalFX)
+            #expect(s.fullscreen && s.showOverlay && s.targetDisplayID == 7)
+        }
+    }
+
+    @Test func hiddenWindowRetainsVisibleReading() {
+        var log = MotionHistory()
+        var p = point()
+        p.visible = true
+        log.append(p, measuredAt: 1, now: 1)
+        var hidden = point(0, generated: 0)
+        hidden.visible = false
+        log.append(hidden, measuredAt: 2, now: 2)
+        #expect(log.lastVisiblePoint?.displayed == 60)
+        #expect(log.advice == .hidden)
+    }
+
     @Test func selectsHighestSustainableModeOrDirect() {
         let fast = MotionTrial(height: 720, attempted: 60, onTime: 60, p95: 12)
         let detailed = MotionTrial(height: 1080, attempted: 60, onTime: 59, p95: 21)

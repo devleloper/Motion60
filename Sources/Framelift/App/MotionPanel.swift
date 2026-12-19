@@ -8,6 +8,7 @@ struct MotionPanel: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var coordinator: StreamCoordinator
     @AppStorage("motion60.lockCallback60") private var lockCallback60 = false
+    @AppStorage(OutputResolution.key) private var outputHeight = 0
     @State private var showCalibration = false
     @State private var showReport = false
     let busy: Bool
@@ -41,12 +42,31 @@ struct MotionPanel: View {
             }
             if streaming {
                 if history.live, let point = history.points.last {
-                    MotionMetrics(point: point)
+                    if point.visible == false {
+                        if let previous = history.lastVisiblePoint {
+                            Text("Последний замер видимого окна · " + previous.dimensions).font(.caption)
+                            MotionMetrics(point: previous)
+                        }
+                    } else {
+                        MotionMetrics(point: point)
+                        Text(point.dimensions).font(.caption.monospacedDigit())
+                    }
                     Text(history.advice.title).font(.callout).foregroundStyle(accent)
                 } else {
                     ProgressView("Собираю данные с экрана…").controlSize(.small)
                 }
             } else {
+                HStack {
+                    Picker("Вывод Mac", selection: $outputHeight) {
+                        ForEach(OutputResolution.allCases, id: \.rawValue) { option in
+                            Text(option.label).tag(option.rawValue)
+                        }
+                    }.frame(width: 242)
+                    Spacer()
+                    Button("2K · 30 → 60 FPS") { qhd(interpolation: true) }
+                        .disabled(!AppleLLFIInterpolator.isSupported)
+                    Button("2K · 60 FPS с PS5") { qhd(interpolation: false) }
+                }.disabled(busy)
                 presets
                 HStack(spacing: 12) {
                     displayPicker
@@ -116,6 +136,15 @@ struct MotionPanel: View {
         .disabled(busy)
     }
 
+    private func qhd(interpolation: Bool) {
+        guard !busy else { return }
+        outputHeight = OutputResolution.qhd.rawValue
+        lockCallback60 = true
+        var value = model.settings
+        OutputResolution.configureQHD60(&value, interpolation: interpolation)
+        model.settings = value
+    }
+
     private func apply(_ option: MotionProfile) {
         guard !busy else { return }
         var value = model.settings
@@ -155,10 +184,10 @@ private struct MotionReport: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Плавность игры").font(.title2.bold())
-            if let point = history.points.last {
+            if let point = history.lastVisiblePoint ?? history.points.last {
                 MotionMetrics(point: point)
                 Text(point.dimensions).font(.headline.monospacedDigit())
-                Text("Последний замер · Задержка видео от получения на Mac до показа кадра, без времени отклика PS5.")
+                Text("Последний видимый замер при наличии · Задержка видео от получения на Mac до показа кадра, без времени отклика PS5.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             let values = history.points.map(\.displayed)
