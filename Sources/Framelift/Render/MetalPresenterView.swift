@@ -257,15 +257,13 @@ final class MetalPresenterView: NSView {
         if metalLayer.drawableSize != size { metalLayer.drawableSize = size }
     }
 
-    /// The drawable size: the chosen output resolution, but never more pixels than the view covers
-    /// on the glass (a 4K drawable on a 1440p panel is only scaled down again by the compositor,
-    /// after MetalFX spent the time to make it). A smaller choice stays: it is a performance cap.
+    /// The drawable size: the view's own pixels on the glass, so the picture is shown pixel for
+    /// pixel and the compositor never resamples it (its bilinear stretch of a 2560x1440 drawable
+    /// to a 3024x1701 picture measured 25% less detail). A fixed output resolution smaller than
+    /// the view stays: it is a performance cap. One that does not fit becomes the view's pixels
+    /// (not a scaled copy of the fixed size, whose rounding left 3022x1700 for a 3024x1700 view).
     static func drawablePixels(fixed: CGSize?, backing: CGSize) -> CGSize {
-        guard let fixed else { return backing }
-        if fixed.width > backing.width + 1 || fixed.height > backing.height + 1 {
-            let scale = min(backing.width / fixed.width, backing.height / fixed.height)
-            return CGSize(width: (fixed.width * scale).rounded(), height: (fixed.height * scale).rounded())
-        }
+        guard let fixed, fixed.width < backing.width, fixed.height < backing.height else { return backing }
         return fixed
     }
 

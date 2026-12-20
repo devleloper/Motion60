@@ -75,7 +75,7 @@ struct SettingsView: View {
                         Text(option.label).tag(option.rawValue)
                     }
                 }
-                Text("Размер кадра Metal после масштабирования. Применяется при подключении.").settingsHelp()
+                Text("«Экран» — точное разрешение экрана, пиксель в пиксель (самая чёткая картинка). 2K/4K — фиксированный размер: если экран больше, macOS дорастянет кадр и он станет мягче. Применяется при подключении.").settingsHelp()
                 Picker("Поток с PS5", selection: presetBinding) {
                     ForEach(Self.presets) { Text($0.description(generating: model.settings.generateFrames)).tag($0) }
                 }

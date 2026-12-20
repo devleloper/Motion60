@@ -129,11 +129,15 @@ import Testing
         #expect(MetalPresenterView.drawablePixels(fixed: nil, backing: glass) == glass)
     }
 
-    @Test func fixedOutputLargerThanTheGlassIsClampedToIt() {
+    @Test func fixedOutputThatDoesNotFitIsTheGlassPixelsExactly() {
         let drawable = MetalPresenterView.drawablePixels(fixed: CGSize(width: 3840, height: 2160), backing: CGSize(width: 2560, height: 1440))
         #expect(drawable == CGSize(width: 2560, height: 1440))
         let windowed = MetalPresenterView.drawablePixels(fixed: CGSize(width: 2560, height: 1440), backing: CGSize(width: 1600, height: 900))
         #expect(windowed == CGSize(width: 1600, height: 900))
+        // MacBook Pro 14" full screen: the view is 3024x1700, not 16:9 to the pixel.
+        let notched = CGSize(width: 3024, height: 1700)
+        #expect(MetalPresenterView.drawablePixels(fixed: CGSize(width: 3840, height: 2160), backing: notched) == notched)
+        #expect(MetalPresenterView.drawablePixels(fixed: CGSize(width: 2560, height: 1440), backing: CGSize(width: 2560, height: 1440)) == CGSize(width: 2560, height: 1440))
     }
 
     @Test func fixedOutputSmallerThanTheGlassIsKeptAsACap() {
@@ -160,13 +164,15 @@ import Testing
         var s = StreamSettings()
         PictureMode.balanced.apply(to: &s)
         #expect(s.generateFrames && s.streamFPS == 30 && s.interpolator == .metalMotion && s.upscaler == .metalFX)
-        #expect(PictureMode.balanced.outputResolution == .qhd)
+        #expect(s.fullscreen)
+        #expect(s.sharpness == PictureMode.metalFXSharpness)
+        #expect(PictureMode.allCases.allSatisfy { $0.outputResolution == .automatic })
         PictureMode.lowLatency.apply(to: &s)
         #expect(!s.generateFrames && s.streamFPS == 60 && s.upscaler == .metalFX)
         PictureMode.native.apply(to: &s)
         #expect(!s.generateFrames && s.upscaler == .sharp && s.sharpness == 0)
         PictureMode.quality.apply(to: &s)
-        #expect(s.generateFrames && PictureMode.quality.outputResolution == .uhd)
+        #expect(s.generateFrames && s.upscaler == .metalFX)
         #expect(s.interpolator == (AppleLLFIInterpolator.isSupported ? .appleML : .metalMotion))
     }
 

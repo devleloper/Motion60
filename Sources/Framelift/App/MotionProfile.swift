@@ -6,7 +6,7 @@ enum OutputResolution: Int, CaseIterable {
     static let key = "motion60.outputHeight"
     var label: String {
         switch self {
-        case .automatic: "Авто · по окну"
+        case .automatic: "Экран · пиксель в пиксель"
         case .qhd: "2K · 2560×1440"
         case .uhd: "4K · 3840×2160"
         }
@@ -213,8 +213,8 @@ enum PictureMode: String, CaseIterable, Identifiable, Codable, Sendable {
         switch self {
         case .auto: "Авто"
         case .lowLatency: "Мин. задержка"
-        case .balanced: "Баланс · 1440p60"
-        case .quality: "Качество · 4K60"
+        case .balanced: "Баланс · 60"
+        case .quality: "Качество · 60"
         case .native: "Native"
         }
     }
@@ -226,21 +226,20 @@ enum PictureMode: String, CaseIterable, Identifiable, Codable, Sendable {
         case .lowLatency:
             "Поток 1080p60 без генерации, MetalFX до разрешения экрана. Самая низкая задержка."
         case .balanced:
-            "Поток 1080p30 → 60 FPS генерацией Metal Motion (≈3 мс на пару), MetalFX до 2560×1440."
+            "Поток 1080p30 → 60 FPS генерацией Metal Motion (≈10 мс на пару), MetalFX точно до пикселей экрана (1440p на 2K, 2160p на 4K)."
         case .quality:
-            "Поток 1080p30 → 60 FPS генерацией Apple ML (лучше на сложном движении, ≈11 мс на пару), MetalFX до 3840×2160."
+            "Поток 1080p30 → 60 FPS генерацией Apple ML (лучше на мелких быстрых объектах, ≈14 мс на пару; запоздавшие пары берёт Metal Motion), MetalFX точно до пикселей экрана."
         case .native:
             "Поток 1080p60 как есть: без генерации и без повышения резкости."
         }
     }
 
-    var outputResolution: OutputResolution {
-        switch self {
-        case .balanced: .qhd
-        case .quality: .uhd
-        case .auto, .lowLatency, .native: .automatic
-        }
-    }
+    /// Every mode renders the screen's own pixels: a fixed size the compositor stretches is softer.
+    var outputResolution: OutputResolution { .automatic }
+
+    /// Sharpness after MetalFX. 0.75 measured +7% detail over 0.35 at -0.1 dB PSNR (--upscale,
+    /// 1080p HEVC 15 Mbps to 3024x1701); stronger settings start to emphasise compression noise.
+    static let metalFXSharpness = 0.75
 
     func apply(to settings: inout StreamSettings) {
         switch self {
@@ -249,12 +248,15 @@ enum PictureMode: String, CaseIterable, Identifiable, Codable, Sendable {
         case .lowLatency, .native: MotionProfile.direct.apply(to: &settings)
         }
         settings.interpolator = self == .quality && AppleLLFIInterpolator.isSupported ? .appleML : .metalMotion
+        // A window is composited: measured +12.5 ms from arrival to the glass against full screen.
+        settings.fullscreen = true
         switch self {
         case .native:
             settings.upscaler = .sharp
             settings.sharpness = 0
         default:
             settings.upscaler = .metalFX
+            settings.sharpness = Self.metalFXSharpness
         }
     }
 
@@ -264,6 +266,7 @@ enum PictureMode: String, CaseIterable, Identifiable, Codable, Sendable {
             var candidate = settings
             mode.apply(to: &candidate)
             if candidate.upscaler == .metalFX { candidate.sharpness = settings.sharpness }
+            candidate.fullscreen = settings.fullscreen
             return candidate == settings && mode.outputResolution.rawValue == outputHeight
         }
     }
