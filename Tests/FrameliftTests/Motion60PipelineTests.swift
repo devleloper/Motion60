@@ -44,6 +44,83 @@ import Testing
         }
         #expect(pacer.presentHold(panelRefresh: r) == 0)
     }
+
+    /// Held presents land at target + hold or later. Learning from them raised the hold to the
+    /// 2-refresh cap (+16.7 ms on every frame) although the unheld lag was 1 refresh.
+    @Test func heldPresentsDoNotRaiseTheHold() {
+        let r = 1.0 / 120
+        let pacer = FramePacer()
+        var target = 1.0
+        _ = pacer.tick(target: target, refresh: r)
+        for _ in 0..<FramePacer.lagLearnPresents {
+            target += 2 * r
+            pacer.notePresented(target: target, presented: target + r + 0.0002)
+        }
+        #expect(abs(pacer.presentHold(panelRefresh: r) - r) < 1e-9)
+        // Held frames land most of a refresh after the time they were asked for (as on a
+        // 60 Hz callback): every lag now includes the hold, which must not grow from it.
+        for _ in 0..<600 {
+            target += 2 * r
+            let hold = pacer.presentHold(panelRefresh: r)
+            pacer.notePresented(target: target, presented: target + hold + 0.8 * r, hold: hold)
+        }
+        #expect(abs(pacer.presentHold(panelRefresh: r) - r) < 1e-9)
+    }
+
+    /// A GPU busy with frame generation finishes some presents late: when held presents still
+    /// land a refresh apart, the hold grows until they land evenly, and no further.
+    @Test func unevenHeldPresentsRaiseTheHoldUntilEven() {
+        let r = 1.0 / 120
+        let pacer = FramePacer()
+        var target = 1.0
+        _ = pacer.tick(target: target, refresh: r)
+        for _ in 0..<FramePacer.lagLearnPresents {
+            target += 2 * r
+            pacer.notePresented(target: target, presented: target + 0.0002)
+        }
+        #expect(pacer.presentHold(panelRefresh: r) == 0)
+        // 1 in 5 frames is ready a refresh late; a hold of one refresh absorbs it.
+        for i in 0..<600 {
+            target += 2 * r
+            let hold = pacer.presentHold(panelRefresh: r)
+            let ready = target + (i % 5 == 0 ? r : 0) + 0.0002
+            pacer.notePresented(target: target, presented: max(ready, target + hold), hold: hold)
+        }
+        #expect(abs(pacer.presentHold(panelRefresh: r) - r) < 1e-9)
+    }
+
+    @Test func extraHoldIsGivenBackAfterEvenPresents() {
+        let r = 1.0 / 120
+        let pacer = FramePacer()
+        var target = 1.0
+        _ = pacer.tick(target: target, refresh: r)
+        for _ in 0..<FramePacer.lagLearnPresents {
+            target += 2 * r
+            pacer.notePresented(target: target, presented: target + 0.0002)
+        }
+        func run(_ count: Int, lateEvery: Int?) {
+            for i in 0..<count {
+                target += 2 * r
+                let hold = pacer.presentHold(panelRefresh: r)
+                let late = lateEvery.map { i % $0 == 0 } ?? false
+                pacer.notePresented(target: target, presented: max(target + (late ? r : 0) + 0.0002, target + hold), hold: hold)
+            }
+        }
+        run(300, lateEvery: 5)  // one bad stretch raises the hold
+        #expect(abs(pacer.presentHold(panelRefresh: r) - r) < 1e-9)
+        run(FramePacer.holdDecayPresents - 400, lateEvery: nil)  // raised ~60 presents into the bad stretch
+        #expect(abs(pacer.presentHold(panelRefresh: r) - r) < 1e-9)  // not given back at once
+        run(300, lateEvery: nil)
+        #expect(pacer.presentHold(panelRefresh: r) == 0)
+    }
+
+    @Test func halfRefreshLagOnAVariableRefreshPanelIsNotHeld() {
+        let r = 1.0 / 120
+        #expect(FramePacer.holdRefreshes(lag: r / 2, panelRefresh: r) == 0)
+        #expect(FramePacer.holdRefreshes(lag: r / 2 + 0.0004, panelRefresh: r) == 0)
+        #expect(FramePacer.holdRefreshes(lag: r + 0.0002, panelRefresh: r) == 1)
+        #expect(FramePacer.holdRefreshes(lag: 5 * r, panelRefresh: r) == 2)
+    }
 }
 
 @Suite struct OutputSizeTests {

@@ -74,7 +74,7 @@ final class FramePacer {
     private var outlierSide = 0
     private var lastDecoded: Double?
     private var lastNewContentSlot: Double?
-    private var readySamples = PercentileWindow(capacity: 90)
+    private var readySamples = PercentileWindow(capacity: 240)
     private var lastMidSlot: (slot: Double, anchor: Double)?
     private var cadenceRemainder: Double = 0
     /// Hold of the latest scheduled pair's images, in refreshes (1 until a pair is scheduled).
@@ -100,6 +100,25 @@ final class FramePacer {
     static let drainMinGap = 10.0
     private var lagWindow = PercentileWindow(capacity: 240)
     private var lagBaseline: Double?
+    /// The glass - target lag the present hold starts from: the 90th percentile of presents that
+    /// were not held (learning and drain settling, where presentHold is 0). Held presents land at
+    /// target + hold or later, so learning the hold from them made it feed itself and only grow:
+    /// in measured runs it ratcheted to 2 refreshes (+16.7 ms) while the unheld lag was lower.
+    private var holdLag: Double?
+    /// Refreshes added to the hold because held presents still landed unevenly: their lateness
+    /// past the requested time (glass - target - hold), not the lag itself, so a constant lag
+    /// does not raise it. Back to 0 when the hold is learned again.
+    private var holdExtra = 0
+    private var holdExcess = PercentileWindow(capacity: 120)
+    /// Held presents since holdExtra last changed.
+    private var holdCalm = 0
+    /// Held presents before a give-back; doubles when the hold has to come straight back.
+    private var holdDecayAfter = FramePacer.holdDecayPresents
+    private var holdJustDecayed = false
+    /// Presents whose lateness spread decides whether the hold is raised.
+    static let holdExcessPresents = 60
+    /// ~20 s at 60 fps without a raise before one refresh of extra hold is given back.
+    static let holdDecayPresents = 1200
     private var learnRun: (level: Double, count: Int) = (0, 0)
     private var learnQuietLevel: Double?
     private var backlogStreak = 0
@@ -194,7 +213,9 @@ final class FramePacer {
         guard offset > 0, offset < interval * 2, !presentLagging else { return }
         readySamples.add(offset)
         guard readySamples.count >= 5 else { return }
-        let target = readySamples.percentile(0.95) + 0.0005
+        // p98, not p95: replaying real PS5 sessions, 31-46% fewer missed generated frames
+        // (each one a visible step) for ~2 ms more latency.
+        let target = readySamples.percentile(0.98) + 0.0005
         if abs(target - budget) > 0.001 {  // hysteresis
             budget = min(target, interval)
         }
@@ -210,7 +231,8 @@ final class FramePacer {
     /// The frame committed for vsync `target` reached the glass at `presented` (host s, 0 when
     /// dropped). Lagging ~0.9 image hold above the usual lag for 10 presents in a row means the
     /// drawable queue stayed one deep: the next generated slot is left out once so it drains.
-    func notePresented(target: Double, presented: Double) {
+    /// `hold`: the presentHold the frame was presented with.
+    func notePresented(target: Double, presented: Double, hold: Double = 0) {
         guard presented > 0 else { return }
         let lag = presented - target
         guard lag > -refresh, lag < 0.25 else { return }
@@ -221,6 +243,12 @@ final class FramePacer {
                 lagWindow = PercentileWindow(capacity: lagWindow.capacity)
                 for v in post { lagWindow.add(v) }
                 lagBaseline = lagWindow.percentile(0.5)
+                // Unheld, but possibly still backed up: it may only lower the hold.
+                holdLag = min(holdLag ?? .infinity, lagWindow.percentile(0.9))
+                holdExtra = 0
+                holdCalm = 0
+                holdJustDecayed = false
+                holdExcess = PercentileWindow(capacity: holdExcess.capacity)
                 postDrainLags = nil
                 backlogStreak = 0
             }
@@ -236,6 +264,9 @@ final class FramePacer {
             lagWindow.add(lag)
             lagBaseline = lagWindow.percentile(0.5)
         }
+        // Late presents count whether or not they look like a backlog: a sporadic refresh late
+        // is exactly the unevenness a longer hold absorbs.
+        noteHoldExcess(lag - hold)
         let allowed = lastDrain.map { target - $0.at >= Self.drainMinGap || lag >= $0.lag + backlogStep } ?? true
         if backlogStreak >= 10 && !drainPending && allowed {
             drainPending = true
@@ -266,21 +297,60 @@ final class FramePacer {
         } else {
             lagBaseline = median
         }
+        holdLag = learnQuietLevel != nil && median >= learnQuietLevel! + backlogStep ? lagBaseline : lagWindow.percentile(0.9)
+    }
+
+    /// One more refresh of hold when over 5% of held presents land at least 0.4 refresh later
+    /// than the usual held present: the hold is then too short to even them out (this includes a
+    /// variable-refresh panel splitting presents between its 0 and 4.17 ms grid points, measured
+    /// as 12.5/20.8 ms intervals for 12 s with a 3/4-refresh threshold). A raise
+    /// is given back after ~20 s of even presents: one bad second (a scene change, a GPU spike)
+    /// otherwise kept +8.3 ms for the rest of a real session.
+    private func noteHoldExcess(_ excess: Double) {
+        holdExcess.add(excess)
+        holdCalm += 1
+        guard holdExcess.count >= Self.holdExcessPresents else { return }
+        let spread = holdExcess.percentile(0.95) - holdExcess.percentile(0.25)
+        if holdExtra < 2, spread >= refresh * 0.4 {
+            if holdJustDecayed && holdCalm < Self.holdDecayPresents / 4 { holdDecayAfter *= 2 }
+            holdJustDecayed = false
+            holdExtra += 1
+        } else if holdExtra > 0, holdCalm >= holdDecayAfter,
+            holdExcess.percentile(0.99) < holdExcess.percentile(0.25) + refresh * 0.5
+        {
+            holdJustDecayed = true
+            holdExtra -= 1
+        } else {
+            return
+        }
+        holdCalm = 0
+        holdExcess = PercentileWindow(capacity: holdExcess.capacity)
     }
 
     /// Whole panel refreshes (s) a present usually lands after its target: the learned glass −
     /// target median. Presents are held to it, so a frame that happens to be ready early does not
     /// reach the glass a refresh before its neighbours (an 8.3/25 ms pair at 120 Hz) — measured:
-    /// ~8% of presents landed early without the hold, none with it.
+    /// ~8% of presents landed early without the hold, none with it. A lag of half a refresh
+    /// (a variable-refresh panel showing frames on its 4.17 ms grid at 120 Hz) is not held.
     func presentHold(panelRefresh: Double) -> Double {
-        guard let baseline = lagBaseline, panelRefresh > 0, postDrainLags == nil else { return 0 }
-        return min(2, max(0, (baseline / panelRefresh).rounded())) * panelRefresh
+        guard let lag = holdLag, panelRefresh > 0, postDrainLags == nil else { return 0 }
+        return min(2, Self.holdRefreshes(lag: lag, panelRefresh: panelRefresh) + Double(holdExtra)) * panelRefresh
+    }
+
+    static func holdRefreshes(lag: Double, panelRefresh: Double) -> Double {
+        min(2, max(0, (lag / panelRefresh - 0.25).rounded()))
     }
 
     /// Forget the usual present lag and the tick period (display or display-link change).
     func resetPresentLag() {
         lagWindow = PercentileWindow(capacity: lagWindow.capacity)
         lagBaseline = nil
+        holdLag = nil
+        holdExtra = 0
+        holdCalm = 0
+        holdDecayAfter = Self.holdDecayPresents
+        holdJustDecayed = false
+        holdExcess = PercentileWindow(capacity: holdExcess.capacity)
         learnRun = (0, 0)
         learnQuietLevel = nil
         backlogStreak = 0

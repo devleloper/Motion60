@@ -56,6 +56,10 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
     /// is ready, real frames are shown on display cadence.
     /// Mid-frame generator chosen by settings.interpolator (nil: not generating).
     private var llfi: FrameInterpolating?
+    /// Metal Motion standing in for Apple ML on pairs it cannot finish in time (busy, or the
+    /// frame arrived late): replaying real sessions, ~37% fewer lost generated frames.
+    private var rescue: MetalMotionInterpolator?
+    private var rescuedPairs = 0
     private var mlUpscaler: AppleMLUpscaler?
     private var blender: FrameBlender?
     private var gateReason = "starting"
@@ -192,6 +196,7 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
             self.pacer.reset()
             self.interpSamples = 0
             self.llfi?.reset()
+            self.rescue?.reset()
             self.stats.resetPresentation()
         }
     }
@@ -202,6 +207,8 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
         blender = nil
         reticleProtection = nil
         llfi = nil
+        rescue = nil
+        rescuedPairs = 0
         interpSamples = 0
         pacer.reset()
         guard settings.generateFrames else {
@@ -217,6 +224,10 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
         reticleProtection = try? ReticleProtection(context: ctx)
         llfi = Self.makeGenerator(settings, context: ctx)
         llfi?.prepare(width: Int(settings.width), height: Int(settings.height))
+        if llfi is AppleLLFIInterpolator {
+            rescue = try? MetalMotionInterpolator(context: ctx)
+            rescue?.prepare(width: Int(settings.width), height: Int(settings.height))
+        }
         Diagnostics.shared.event("render: backend \(llfi?.backendName ?? "none (Apple ML unavailable)")")
     }
 
@@ -350,12 +361,16 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
         }
         let n = interp != nil ? 1 : 0
         let decoded = HostClock.seconds(frame.decodedHostTime > 0 ? frame.decodedHostTime : HostClock.now())
-        pacer.frameArrived(id: id, decodedTime: decoded, generated: n)
+        let anchor = pacer.frameArrived(id: id, decodedTime: decoded, generated: n)
         if generating && interp == nil && prev != nil {
             pacer.noteFallback()  // discontinuity / size change / no backend: B repeats
             Diagnostics.shared.setBackend(Source.repeatReal.rawValue, discontinuity: frame.discontinuity, sequence: frame.sequence)
         }
-        if let interp, let prev {
+        if var interp, let prev {
+            if let rescue, interp.isBusy || decoded - anchor >= Self.rescueLateness, !rescue.isBusy {
+                interp = rescue
+                noteRescue(seq: frame.sequence, why: decoded - anchor >= Self.rescueLateness ? "late" : "busy")
+            }
             startPair(id: id, previous: prev.pixelBuffer, current: frame.pixelBuffer, interpolator: interp)
         }
         requestUpscale(frame.pixelBuffer, id: id, generated: false)
@@ -414,6 +429,10 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
                     self.onInterpolationTiming?(r.wallMs)
                     // Budget after the first frames (pipeline compile, clocks).
                     self.interpSamples += 1
+                } else if r.error == "busy", let rescue = self.rescue, interpolator !== rescue, self.records[id] != nil {
+                    self.noteRescue(seq: seq, why: "busy")
+                    self.interpolatePair(id: id, previous: previous, current: current, interpolator: rescue, prepared: prepared, anchor: anchor)
+                    return
                 } else if let e = r.error {
                     Diagnostics.shared.event("render: \(interpolator.backendName) failed seq \(seq): \(e)")
                 }
@@ -430,6 +449,16 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
                     self.protectGenerated(id: id, previous: previous, current: current, mid: mid, reticleRestored: false, anchor: anchor)
                 }
             }
+        }
+    }
+
+    /// Apple ML needs ~14 ms; a frame decoded this far behind its anchor would miss its slot.
+    static let rescueLateness = 0.006
+
+    private func noteRescue(seq: UInt64, why: String) {
+        rescuedPairs += 1
+        if rescuedPairs <= 3 || rescuedPairs % 100 == 0 {
+            Diagnostics.shared.event("render: rescue seq \(seq) via Metal Motion (\(why)), \(rescuedPairs) so far")
         }
     }
 
@@ -603,7 +632,8 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
         let decodedAt = HostClock.seconds(frame.decodedHostTime)
         let record = onPresentRecord
         var committedAt = 0.0
-        let presentAt = target + pacer.presentHold(panelRefresh: 1 / max(1, displayHz))
+        let hold = pacer.presentHold(panelRefresh: 1 / max(1, displayHz))
+        let presentAt = target + hold
         let ok = view.render(buffer, upscaled: upscaled, tags: frame.colourTags, drawable: drawable, targetTime: presentAt, refresh: refresh) {
             [weak self] presented in
             Diagnostics.signposter.endInterval("present", sp)
@@ -618,7 +648,7 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
                 if !generated { self?.onVideoPresented?(arrival, presented) }
                 self?.perform {
                     guard let self else { return }
-                    self.pacer.notePresented(target: target, presented: presented)
+                    self.pacer.notePresented(target: target, presented: presented, hold: hold)
                     let now = CACurrentMediaTime()
                     self.handleWatchdog(self.watchdog.noteGlass(at: now))
                 }
@@ -697,10 +727,10 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
             Diagnostics.shared.event(
                 String(
                     format:
-                        "render: drops real %llu (+%llu) unpresented %llu (+%llu) noDrawable %llu (+%llu) | tick %.2f ms, link lead p50 %.1f ms, hold %d, gen/pair %d",
+                        "render: drops real %llu (+%llu) unpresented %llu (+%llu) noDrawable %llu (+%llu) | tick %.2f ms, link lead p50 %.1f ms, image hold %d, present hold %.1f ms, gen/pair %d",
                     drops.0, drops.0 - loggedDrops.real, drops.1, drops.1 - loggedDrops.unpresented,
                     drops.2, drops.2 - loggedDrops.failed, pacer.refresh * 1000, linkLead.percentile(0.5),
-                    pacer.holdSteps, 1))
+                    pacer.holdSteps, pacer.presentHold(panelRefresh: 1 / max(1, displayHz)) * 1000, 1))
             loggedDrops = (drops.0, drops.1, drops.2)
             lastDropLog = now
         }

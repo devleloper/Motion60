@@ -13,6 +13,8 @@ protocol FrameInterpolating: AnyObject, Sendable {
     func isReady(for buffer: CVPixelBuffer) -> Bool
     func prepare(width: Int, height: Int)
     func failed(width: Int, height: Int) -> Bool
+    /// A pair is in flight: a request now would fail with "busy".
+    var isBusy: Bool { get }
     /// Asynchronous; `completion` runs on an arbitrary thread, exactly once.
     func interpolate(previous: CVPixelBuffer, current: CVPixelBuffer, completion: @escaping (InterpolationResult) -> Void)
     /// Forget motion history (scene cut, seek, new stream).
@@ -68,6 +70,7 @@ final class MetalMotionInterpolator: FrameInterpolating, @unchecked Sendable {
     private var plan: Plan?
     private var pool: (width: Int, height: Int, format: OSType, pool: CVPixelBufferPool)?
     private var busy = false
+    var isBusy: Bool { lock.withLock { busy } }
     private var hasTemporal = false
 
     init(context: RenderContext) throws {

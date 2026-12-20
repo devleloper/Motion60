@@ -19,6 +19,7 @@ struct InterpolationResult: @unchecked Sendable {
 /// time; a request while busy fails immediately (the pacer shows the real frame instead).
 final class AppleLLFIInterpolator: @unchecked Sendable {
     var backendName: String { "Apple ML interpolation" }
+    var isBusy: Bool { lock.withLock { session?.busy == true } }
 
     static var isSupported: Bool { VTLowLatencyFrameInterpolationConfiguration.isSupported }
 
