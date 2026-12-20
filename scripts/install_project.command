@@ -32,7 +32,7 @@ destination="$parent/Framelift"
 if [[ "${source_dir:A}" != "${destination:A}" ]]; then
   if ! mkdir "$destination" 2>/dev/null; then
     [[ -e "$destination" || -L "$destination" ]] || { print -u2 -- "Could not create $destination"; exit 1; }
-    destination="$(mktemp -d "$parent/Motion60-1.2.0.XXXXXX")"
+    destination="$(mktemp -d "$parent/Motion60-1.4.0.XXXXXX")"
     print -r -- "The Framelift folder already exists. Saving the project to a separate folder."
   fi
   # Existing directories are never merged or removed. Only project sources are in the ZIP.
