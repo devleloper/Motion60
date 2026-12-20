@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Present hold: extra hold is given back after ~20 s of even presents (it stayed +8.3 ms for a whole real session), with a doubling back-off if it has to come straight back; the raise now also catches a ProMotion panel splitting presents between its 0/4.17 ms grid points (12.5/20.8 ms intervals). Bench, built-in 120 Hz, 30 s: Apple ML interval p95/p99 16.7/16.7, 22 hitches/min; Metal Motion 16.7/25.0, 18 hitches/min (was 24–30).
+- Frame-generation budget uses p98 of readiness over 240 pairs (was p95 over 90): replaying the real PS5 sessions, 31–46% fewer missed generated frames for ~2 ms.
+- Apple ML generator: pairs it cannot finish in time (busy, or decoded ≥6 ms late) go to Metal Motion instead of being skipped; replay of a real session: ~37% fewer lost generated frames.
+- Modes enable full screen (windowed measured +12.5 ms); the render log shows the actual present hold in ms.
+
+- Changed: картинка выводится пиксель в пиксель с экраном во всех режимах. Баланс и Качество больше не рендерят фиксированные 1440p/2160p, которые macOS затем растягивала (на MacBook 3024×1701 это давало на 25% меньше деталей). Фиксированный размер, который не помещается в окно, становится точным размером окна (раньше получалось 3022×1700 для окна 3024×1700).
+- Changed: резкость после MetalFX в режимах по умолчанию 0,75 вместо 0,35: +7% деталей при −0,1 дБ PSNR.
+- Fixed: удержание показа (`FramePacer.presentHold`) училось на задержках, в которые уже входило само удержание, и могло только расти (до +16,7 мс). Теперь база берётся только из кадров без удержания (90‑й перцентиль), а добавка растёт, лишь если удержанные кадры всё ещё ложатся неровно (> 5% позже на ¾ обновления). На ProMotion MacBook: интервал p95/p99 20,8/25 → 16,7/16,7 мс в Балансе при той же задержке.
+- Added: `--upscale` — офлайн‑бенчмарк апскейла против эталона (PSNR и «детальность» для Catmull‑Rom, MetalFX с разной резкостью, растяжения компоновщиком и 720p + Apple ML SR).
+
 ## Motion60 1.3.0 - 2026-12-20
 
 Ровные 60 FPS из 30 и собственный генератор кадров. Подробности и замеры: docs/MOTION60_1.3_REPORT.md.
