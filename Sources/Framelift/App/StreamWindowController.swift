@@ -10,6 +10,8 @@ protocol StreamWindowDelegate: AnyObject {
     func streamWindowToggledOverlay(_ visible: Bool)
     /// Cmd+Shift+L: arm/disarm the latency probe (the user presses Options).
     func streamWindowToggledLatencyProbe()
+    /// Cmd+Shift+B: before/after comparison (the stream as it arrives vs Motion60's picture).
+    func streamWindowToggledCompare()
 }
 
 /// Fullscreen windows need key status for shortcuts.
@@ -232,6 +234,10 @@ final class StreamWindowController: NSObject, NSWindowDelegate {
         if key == "o", mods == [.command, .shift] {
             overlayOn.toggle()
             delegate?.streamWindowToggledOverlay(overlayOn)
+            return nil
+        }
+        if key == "b", mods == [.command, .shift] {
+            delegate?.streamWindowToggledCompare()
             return nil
         }
         if event.keyCode == 37, mods == [.command, .shift] {  // L, swallowed without debug logs

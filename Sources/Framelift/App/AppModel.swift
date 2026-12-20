@@ -38,8 +38,11 @@ final class AppModel: ObservableObject {
     private init() {
         var previous = store.load()
         if store.defaults.data(forKey: SettingsStore.key) == nil {
-            let initialMode: MotionProfile = AppleLLFIInterpolator.isSupported ? .smooth : .direct
-            initialMode.apply(to: &previous)
+            // First launch: the Balanced picture mode (1080p30 -> 60 with Metal Motion, MetalFX to 1440p).
+            PictureMode.balanced.apply(to: &previous)
+            if store.defaults.object(forKey: OutputResolution.key) == nil {
+                store.defaults.set(PictureMode.balanced.outputResolution.rawValue, forKey: OutputResolution.key)
+            }
         }
         profiles.preservePreviousSettings(previous)
         let selection = profiles.selection

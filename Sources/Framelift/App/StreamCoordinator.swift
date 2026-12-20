@@ -57,6 +57,8 @@ final class StreamCoordinator: ObservableObject {
     private var timingTicks = 0
     @Published private(set) var motionHistory = MotionHistory()
     private var sampleAfter: Double = 0
+    /// Settings saved while the before/after comparison shows "before" (Cmd+Shift+B).
+    private var compareSaved: StreamSettings?
     /// Recent seconds with more than 3% packet loss (weak-connection notice, as in chiaki-ng).
     private var lossySeconds: [Bool] = []
     private var lastWeakNotice: UInt64 = 0
@@ -157,6 +159,7 @@ final class StreamCoordinator: ObservableObject {
     /// Keep-warm applies on the next stream; resolution/fps/codec/bitrate are negotiated with the PS5
     /// at session start and apply on the next connect.
     func applyLive(_ newSettings: StreamSettings) {
+        compareSaved = nil
         guard isActive else { return }
         if settings.generateFrames != newSettings.generateFrames {
             engine?.showNotice(newSettings.generateFrames ? "Генерация включена" : "Генерация выключена", seconds: 2)
@@ -179,6 +182,7 @@ final class StreamCoordinator: ObservableObject {
         settings.blendFallback = newSettings.blendFallback
         settings.sharpness = newSettings.sharpness
         settings.upscaler = newSettings.upscaler
+        settings.interpolator = newSettings.interpolator
         engine?.update(settings: settings)
         window?.overlayVisible = newSettings.showOverlay
         engine?.showFPSCounter = newSettings.showOverlay
@@ -697,6 +701,29 @@ extension StreamCoordinator: StreamWindowDelegate {
         settings.showOverlay = visible
         engine?.showFPSCounter = visible
         onOverlayToggled?(visible)
+    }
+
+    /// "Before": no generated frames and plain scaling, until pressed again or settings change.
+    /// Not saved: the stored settings are restored on "after".
+    func streamWindowToggledCompare() {
+        guard isActive, let engine else { return }
+        if let saved = compareSaved {
+            compareSaved = nil
+            settings.generateFrames = saved.generateFrames
+            settings.upscaler = saved.upscaler
+            settings.sharpness = saved.sharpness
+            engine.showNotice("После · Motion60", seconds: 2)
+        } else {
+            compareSaved = settings
+            settings.generateFrames = false
+            settings.upscaler = .sharp
+            settings.sharpness = 0
+            engine.showNotice("До · исходный поток (⇧⌘B — вернуть)", seconds: 2)
+        }
+        motionHistory.suspendLive()
+        sampleAfter = HostClock.seconds(HostClock.now()) + 1.4
+        engine.update(settings: settings)
+        Diagnostics.shared.event("compare \(compareSaved == nil ? "after" : "before")")
     }
 
     func streamWindowToggledLatencyProbe() {

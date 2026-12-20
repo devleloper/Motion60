@@ -69,9 +69,7 @@ struct SettingsView: View {
                 }
             }
             Section("Видеопоток") {
-                Toggle("Apple ML · генерация кадров", isOn: $model.settings.generateFrames)
-                    .disabled(!AppleLLFIInterpolator.isSupported)
-                if !AppleLLFIInterpolator.isSupported { Text("На этом Mac модель недоступна.").settingsHelp() }
+                Toggle("Генерация кадров 30 → 60", isOn: $model.settings.generateFrames)
                 Picker("Вывод Mac", selection: $outputHeight) {
                     ForEach(OutputResolution.allCases, id: \.rawValue) { option in
                         Text(option.label).tag(option.rawValue)
@@ -106,6 +104,13 @@ struct SettingsView: View {
                 Toggle("На весь экран", isOn: $model.settings.fullscreen)
             }
             Section("Чёткость") {
+                Picker("Генератор кадров", selection: $model.settings.interpolator) {
+                    ForEach(InterpolatorKind.allCases) { kind in
+                        Text(kind.title).tag(kind)
+                            .disabled(kind == .appleML && !AppleLLFIInterpolator.isSupported)
+                    }
+                }
+                .help("Metal Motion: компенсация движения на GPU, ≈3 мс на пару 1080p. Apple ML: VideoToolbox LLFI, ≈11 мс, лучше на сложном движении (частицы, дым).")
                 Toggle("Защищать субтитры и интерфейс игры", isOn: $model.settings.protectSubtitles)
                 Toggle("Уменьшать шлейф прицела (эксперимент)", isOn: $model.settings.reticleInputProtection)
                     .disabled(!model.settings.protectSubtitles)
@@ -133,7 +138,7 @@ struct SettingsView: View {
                         Text(model.settings.sharpness, format: .number.precision(.fractionLength(2))).monospacedDigit().frame(width: 42)
                     }
                 }
-                .disabled(model.settings.upscaler == .metalFX)
+                .help("С MetalFX — адаптивная к контрасту резкость после масштабирования (без ореолов).")
             }
         }
         .formStyle(.grouped)

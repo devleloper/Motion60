@@ -199,3 +199,72 @@ struct MotionHistory: Equatable {
         return lines.joined(separator: "\n") + "\n"
     }
 }
+
+/// The user-facing picture modes. Each one is a complete, tested combination of the PS5 stream
+/// request, frame generation, output resolution and scaler.
+/// One-click picture modes: each sets the stream, generation, generator, scaler and output cap.
+/// The output is never larger than the window's pixels on the glass (MetalPresenterView).
+enum PictureMode: String, CaseIterable, Identifiable, Codable, Sendable {
+    case auto, lowLatency, balanced, quality, native
+    var id: String { rawValue }
+    static let key = "motion60.pictureMode"
+
+    var label: String {
+        switch self {
+        case .auto: "Авто"
+        case .lowLatency: "Мин. задержка"
+        case .balanced: "Баланс · 1440p60"
+        case .quality: "Качество · 4K60"
+        case .native: "Native"
+        }
+    }
+
+    var help: String {
+        switch self {
+        case .auto:
+            "Поток 1080p60. Игры на 30 FPS доводятся до 60 генерацией Metal Motion (включается сама по повторам кадров); MetalFX до разрешения экрана."
+        case .lowLatency:
+            "Поток 1080p60 без генерации, MetalFX до разрешения экрана. Самая низкая задержка."
+        case .balanced:
+            "Поток 1080p30 → 60 FPS генерацией Metal Motion (≈3 мс на пару), MetalFX до 2560×1440."
+        case .quality:
+            "Поток 1080p30 → 60 FPS генерацией Apple ML (лучше на сложном движении, ≈11 мс на пару), MetalFX до 3840×2160."
+        case .native:
+            "Поток 1080p60 как есть: без генерации и без повышения резкости."
+        }
+    }
+
+    var outputResolution: OutputResolution {
+        switch self {
+        case .balanced: .qhd
+        case .quality: .uhd
+        case .auto, .lowLatency, .native: .automatic
+        }
+    }
+
+    func apply(to settings: inout StreamSettings) {
+        switch self {
+        case .balanced, .quality: MotionProfile.smooth.apply(to: &settings)
+        case .auto: MotionProfile.automatic.apply(to: &settings)
+        case .lowLatency, .native: MotionProfile.direct.apply(to: &settings)
+        }
+        settings.interpolator = self == .quality && AppleLLFIInterpolator.isSupported ? .appleML : .metalMotion
+        switch self {
+        case .native:
+            settings.upscaler = .sharp
+            settings.sharpness = 0
+        default:
+            settings.upscaler = .metalFX
+        }
+    }
+
+    /// The mode whose settings these are, if any.
+    static func matching(_ settings: StreamSettings, outputHeight: Int) -> PictureMode? {
+        allCases.first { mode in
+            var candidate = settings
+            mode.apply(to: &candidate)
+            if candidate.upscaler == .metalFX { candidate.sharpness = settings.sharpness }
+            return candidate == settings && mode.outputResolution.rawValue == outputHeight
+        }
+    }
+}

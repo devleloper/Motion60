@@ -93,6 +93,13 @@ enum DisplayBuffering: String, CaseIterable, Identifiable {
     }
 }
 
+/// Display-link callback cadence. The link follows the panel by default; the "60 Hz rhythm"
+/// option asks for 60 callbacks a second on a 120 Hz panel. The key was renamed (v2) because
+/// 1.2.0's 2K buttons switched the old one on silently, which added a refresh of latency.
+enum DisplayCadence {
+    static let lockSixtyKey = "motion60.lockCallback60.v2"
+}
+
 final class MetalPresenterView: NSView {
     // Fixed for this session so window layout and the drawable always agree.
     let fixedPixels = OutputResolution.stored().pixels
@@ -147,6 +154,8 @@ final class MetalPresenterView: NSView {
     private var _drawableSize = CGSize.zero
     private var _requestedHalfRate = false
     private var _screenRefresh: Double = 1.0 / 60
+    /// The panel's own scan-out period, independent of the callback rate (render thread reads it).
+    private var _panelRefresh: Double = 1.0 / 60
     private var lastTarget: Double = 0
     private var measuredRefresh: Double = 0
 
@@ -242,9 +251,22 @@ final class MetalPresenterView: NSView {
         guard let metalLayer else { return }
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         metalLayer.contentsScale = scale
-        let size = fixedPixels ?? CGSize(width: max(1, bounds.width * scale), height: max(1, bounds.height * scale))
+        let backing = CGSize(width: max(1, (bounds.width * scale).rounded()), height: max(1, (bounds.height * scale).rounded()))
+        let size = Self.drawablePixels(fixed: fixedPixels, backing: backing)
         stateLock.withLock { _drawableSize = size }
         if metalLayer.drawableSize != size { metalLayer.drawableSize = size }
+    }
+
+    /// The drawable size: the chosen output resolution, but never more pixels than the view covers
+    /// on the glass (a 4K drawable on a 1440p panel is only scaled down again by the compositor,
+    /// after MetalFX spent the time to make it). A smaller choice stays: it is a performance cap.
+    static func drawablePixels(fixed: CGSize?, backing: CGSize) -> CGSize {
+        guard let fixed else { return backing }
+        if fixed.width > backing.width + 1 || fixed.height > backing.height + 1 {
+            let scale = min(backing.width / fixed.width, backing.height / fixed.height)
+            return CGSize(width: (fixed.width * scale).rounded(), height: (fixed.height * scale).rounded())
+        }
+        return fixed
     }
 
     override func setFrameSize(_ newSize: NSSize) {
@@ -341,6 +363,7 @@ final class MetalPresenterView: NSView {
         renderThread.addDisplayLink { link.add(to: $0, forMode: .default) }
         stateLock.withLock {
             _screenRefresh = 1 / effectiveHz
+            _panelRefresh = 1 / max(1, hz)
             _requestedHalfRate = effectiveHz != hz
         }
         lastTarget = 0
@@ -375,6 +398,16 @@ final class MetalPresenterView: NSView {
             r = link.duration
         }
         client?.presenter(self, tick: DisplayTick(targetTime: target, refresh: r, drawable: nil))
+    }
+
+    /// The time handed to `present(_:atTime:)` for a frame meant for the vsync at `target`.
+    /// The window server shows a drawable at the first vsync at or after this time, so it must
+    /// fall inside the vsync interval just before `target` with margin on both sides. A fixed
+    /// fraction of the *panel* period does that whatever the callback rate is: half a 60 Hz
+    /// callback period on a 120 Hz panel lands exactly on the previous vsync, which showed ~15%
+    /// of frames one refresh early (interval p95 25 ms on a 30->60 stream).
+    static func presentTime(target: Double, panelRefresh: Double) -> Double {
+        target - min(0.002, max(0.0005, panelRefresh * 0.2))
     }
 
     // MARK: Rendering (render thread)
@@ -451,7 +484,7 @@ final class MetalPresenterView: NSView {
         if given != nil {
             cb.present(drawable)
         } else {
-            cb.present(drawable, atTime: targetTime - refresh * 0.5)  // half a refresh before the target vsync
+            cb.present(drawable, atTime: Self.presentTime(target: targetTime, panelRefresh: stateLock.withLock { _panelRefresh }))
         }
         cb.addCompletedHandler { cb in
             GPUTiming.shared.addPresent(cb)

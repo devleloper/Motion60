@@ -193,6 +193,12 @@ final class GPUTiming: @unchecked Sendable {
         lock.lock(); present.add(ms); lock.unlock()
     }
 
+    /// GPU time of recent present command buffers (ms): p50, p95.
+    func percentiles() -> (p50: Double, p95: Double) {
+        lock.lock(); defer { lock.unlock() }
+        return (present.percentile(0.5), present.percentile(0.95))
+    }
+
     /// "gpu present=p50/p90 therm=nominal"
     var summary: String {
         lock.lock(); defer { lock.unlock() }

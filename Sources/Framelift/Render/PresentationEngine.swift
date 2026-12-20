@@ -8,9 +8,24 @@ import Metal
 import QuartzCore
 import os
 
+/// One frame that reached (or failed to reach) the glass. Host seconds; `presented` is 0 when dropped.
+struct PresentRecord: Sendable {
+    var sequence: UInt64
+    var generated: Bool
+    var target: Double
+    var committed: Double
+    var presented: Double
+    var arrival: Double
+    var decoded: Double
+}
+
 final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable {
     var onVideoPresented: ((Double, Double) -> Void)?
     var onFramePresented: ((CVPixelBuffer, ColourTags, Double) -> Void)?
+    /// Every committed present once its glass time is known (any thread). For measurements.
+    var onPresentRecord: ((PresentRecord) -> Void)?
+    /// Wall time of every completed interpolation, ms (any thread). For measurements.
+    var onInterpolationTiming: ((Double) -> Void)?
     private var reticleProtection: ReticleProtection?
     private let subtitles = SubtitleDetector()
     private let hud = HUDDetector()
@@ -39,7 +54,8 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
     private let ctx: RenderContext?
     /// Apple ML interpolation (VTFrameProcessor low-latency frame interpolation). Until its model
     /// is ready, real frames are shown on display cadence.
-    private var llfi: AppleLLFIInterpolator?
+    /// Mid-frame generator chosen by settings.interpolator (nil: not generating).
+    private var llfi: FrameInterpolating?
     private var mlUpscaler: AppleMLUpscaler?
     private var blender: FrameBlender?
     private var gateReason = "starting"
@@ -108,7 +124,7 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
         if let d = view.display { displayHz = d.refreshHz }
         view.client = self
         // The link runs at the panel's own rate; the pacer places output on that grid.
-        DispatchQueue.main.async { view.preferSixtyHz = UserDefaults.standard.bool(forKey: "motion60.lockCallback60") }
+        DispatchQueue.main.async { view.preferSixtyHz = UserDefaults.standard.bool(forKey: DisplayCadence.lockSixtyKey) }
         perform {
             self.pacer.reset()
             self.rebuildBackends()
@@ -148,7 +164,7 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
                 self.setGate(new.generateFrames ? "starting" : "real frames (direct)")
             }
             if old.width != new.width || old.height != new.height || old.streamFPS != new.streamFPS || old.codec != new.codec
-                || (generationChanged && new.generateFrames && self.llfi == nil) {
+                || (generationChanged && new.generateFrames && self.llfi == nil) || old.interpolator != new.interpolator {
                 self.rebuildBackends()
             }
             if old.streamFPS != new.streamFPS || old.width != new.width || old.height != new.height {
@@ -199,12 +215,19 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
         guard let ctx else { setGate("none (no Metal)"); return }
         blender = try? FrameBlender(context: ctx)
         reticleProtection = try? ReticleProtection(context: ctx)
-        if AppleLLFIInterpolator.isSupported {
-            let l = AppleLLFIInterpolator(keepWarm: settings.keepLLFIWarm)
-            l.prepare(width: Int(settings.width), height: Int(settings.height))
-            llfi = l
-        }
+        llfi = Self.makeGenerator(settings, context: ctx)
+        llfi?.prepare(width: Int(settings.width), height: Int(settings.height))
         Diagnostics.shared.event("render: backend \(llfi?.backendName ?? "none (Apple ML unavailable)")")
+    }
+
+    /// The chosen generator, or the other one when it is unavailable on this Mac.
+    static func makeGenerator(_ settings: StreamSettings, context: RenderContext) -> FrameInterpolating? {
+        let metal = { (try? MetalMotionInterpolator(context: context)) as FrameInterpolating? }
+        let apple = { AppleLLFIInterpolator.isSupported ? AppleLLFIInterpolator(keepWarm: settings.keepLLFIWarm) as FrameInterpolating : nil }
+        switch settings.interpolator {
+        case .metalMotion: return metal() ?? apple()
+        case .appleML: return apple() ?? metal()
+        }
     }
 
     private func displayAllowsGeneration() -> Bool {
@@ -306,6 +329,7 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
         records[id] = Record(frame: frame)
 
         let supportsInterpolation = PixelFormats.is8Bit420(frame.pixelBuffer)
+            || (PixelFormats.is10Bit420(frame.pixelBuffer) && llfi is MetalMotionInterpolator)
         let eligible = settings.generateFrames && supportsInterpolation && displayAllowsGeneration()
         let generating = eligible && llfi?.isReady(for: frame.pixelBuffer) == true
         if !supportsInterpolation {
@@ -317,7 +341,7 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
             llfi?.prepare(width: width, height: height)
         }
         pacer.generatesFrames = generating
-        var interp: AppleLLFIInterpolator?
+        var interp: FrameInterpolating?
         if generating, let prev, !frame.discontinuity, prev.colourTags == frame.colourTags,
             let llfi, llfi.isReady(for: prev.pixelBuffer)
         {
@@ -339,7 +363,7 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
         prune()
     }
 
-    private func startPair(id: UInt64, previous: CVPixelBuffer, current: CVPixelBuffer, interpolator: AppleLLFIInterpolator) {
+    private func startPair(id: UInt64, previous: CVPixelBuffer, current: CVPixelBuffer, interpolator: FrameInterpolating) {
         let ep = epoch, anchor = pacer.anchor(of: id)
         guard let seq = records[id]?.frame.sequence else { return }
         if !settings.sceneCutFallback { records[id]?.cut = false }
@@ -374,7 +398,7 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
 
     private func interpolatePair(
         id: UInt64, previous: CVPixelBuffer, current: CVPixelBuffer,
-        interpolator: AppleLLFIInterpolator, prepared: ReticleProtection.Pair?, anchor: Double?
+        interpolator: FrameInterpolating, prepared: ReticleProtection.Pair?, anchor: Double?
     ) {
         let ep = epoch
         guard let seq = records[id]?.frame.sequence else { return }
@@ -387,6 +411,7 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
                 Diagnostics.shared.mark(.interpEnd, sequence: seq)
                 if !r.frames.isEmpty {
                     self.stats.noteInterpolation(ms: r.wallMs)
+                    self.onInterpolationTiming?(r.wallMs)
                     // Budget after the first frames (pipeline compile, clocks).
                     self.interpSamples += 1
                 } else if let e = r.error {
@@ -575,9 +600,14 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
         let arrival = HostClock.seconds(frame.arrivalHostTime)
         let seq = frame.sequence
         let sp = Diagnostics.signposter.beginInterval("present", id: Diagnostics.signposter.makeSignpostID())
-        let ok = view.render(buffer, upscaled: upscaled, tags: frame.colourTags, drawable: drawable, targetTime: target, refresh: refresh) {
+        let decodedAt = HostClock.seconds(frame.decodedHostTime)
+        let record = onPresentRecord
+        var committedAt = 0.0
+        let presentAt = target + pacer.presentHold(panelRefresh: 1 / max(1, displayHz))
+        let ok = view.render(buffer, upscaled: upscaled, tags: frame.colourTags, drawable: drawable, targetTime: presentAt, refresh: refresh) {
             [weak self] presented in
             Diagnostics.signposter.endInterval("present", sp)
+            record?(PresentRecord(sequence: seq, generated: generated, target: target, committed: committedAt, presented: presented, arrival: arrival, decoded: decodedAt))
             if presented > 0, !generated || first {
                 Diagnostics.shared.mark(generated ? .midPresented : .realPresented, sequence: seq, at: HostClock.ticks(seconds: presented))
             }
@@ -596,6 +626,7 @@ final class PresentationEngine: FrameSink, PresenterClient, @unchecked Sendable 
         }
         if ok {
             let now = CACurrentMediaTime()
+            committedAt = now
             stats.noteSubmitted(at: now)
             watchdog.noteCommitted(at: now)
             // Handoff lag: frame arrival to handing it to the display.

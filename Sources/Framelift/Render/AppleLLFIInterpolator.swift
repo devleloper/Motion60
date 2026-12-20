@@ -11,6 +11,8 @@ struct InterpolationResult: @unchecked Sendable {
     /// Wall time from the call to the completion, ms.
     var wallMs: Double
     var error: String?
+    /// GPU execution time (ms) when the generator runs on Metal, else 0.
+    var gpuMs: Double = 0
 }
 
 /// VTFrameProcessor + VTLowLatencyFrameInterpolation. One request in flight at a

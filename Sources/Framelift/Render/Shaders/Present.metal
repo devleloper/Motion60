@@ -175,6 +175,30 @@ fragment float4 copy_fragment(PresentVertexOut in [[stage_in]],
     return float4(rgb.sample(s, in.uv).rgb, 1.0);
 }
 
+// MetalFX path with sharpening: contrast-adaptive sharpening of the scaler's output, sampled
+// 1:1. The negative-lobe weight shrinks where the 3x3 neighbourhood already spans a large part of
+// the range (edges, text: no halos) and the result is clamped to the neighbourhood's min/max,
+// so ringing and compression noise are not amplified. params.x: strength (0 = plain copy).
+fragment float4 sharpen_fragment(PresentVertexOut in [[stage_in]],
+                                 texture2d<float> rgb [[texture(0)]],
+                                 constant float4 &params [[buffer(0)]])
+{
+    constexpr sampler s(coord::pixel, address::clamp_to_edge, filter::nearest);
+    const float2 p = in.position.xy - params.zw;
+    const float3 c = rgb.sample(s, p).rgb;
+    const float strength = params.x;
+    if (strength <= 0.0) return float4(c, 1.0);
+    const float3 n = rgb.sample(s, p + float2(0, -1)).rgb, so = rgb.sample(s, p + float2(0, 1)).rgb;
+    const float3 w = rgb.sample(s, p + float2(-1, 0)).rgb, e = rgb.sample(s, p + float2(1, 0)).rgb;
+    const float3 mn = min(c, min(min(n, so), min(w, e)));
+    const float3 mx = max(c, max(max(n, so), max(w, e)));
+    // Headroom to the nearer limit relative to the local range: 1 in smooth areas, 0 at hard edges.
+    const float3 amp = saturate(min(mn, 1.0 - mx) / max(mx, 1e-4));
+    const float3 lobe = -sqrt(amp) * mix(0.0, 0.2, saturate(strength));
+    const float3 sharpened = (c + (n + so + w + e) * lobe) / (1.0 + 4.0 * lobe);
+    return float4(clamp(sharpened, mn, mx), 1.0);
+}
+
 // FPS HUD, drawn in the same pass (viewport = HUD rectangle, same full-screen triangle), so
 // no extra layer sits above the CAMetalLayer. Text texture: r = glyph coverage, g = red.
 fragment float4 hud_fragment(PresentVertexOut in [[stage_in]],

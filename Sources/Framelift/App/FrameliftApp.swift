@@ -21,7 +21,16 @@ final class FrameliftAppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+/// `--bench` runs the on-screen benchmark (no PS5 needed) instead of the app.
 @main
+enum Motion60Entry {
+    static func main() {
+        if QualityBench.requested(CommandLine.arguments) {
+            QualityBench.main()
+        } else if BenchOptions.requested(CommandLine.arguments) { BenchApp.main() } else { FrameliftApp.main() }
+    }
+}
+
 struct FrameliftApp: App {
     @NSApplicationDelegateAdaptor(FrameliftAppDelegate.self) private var appDelegate
     @StateObject private var model = AppModel.shared
@@ -62,7 +71,6 @@ struct FrameliftApp: App {
                     .disabled(!model.coordinator.isActive)
                 Toggle("Генерация кадров", isOn: $model.settings.generateFrames)
                     .keyboardShortcut("g", modifiers: [.command, .shift])
-                    .disabled(!AppleLLFIInterpolator.isSupported)
                 Button("Сменить масштабирование · Sharp / MetalFX") {
                     model.settings.upscaler = model.settings.upscaler == .metalFX ? .sharp : .metalFX
                 }

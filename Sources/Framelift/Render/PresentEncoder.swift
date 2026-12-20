@@ -19,7 +19,7 @@ final class PresentEncoder: @unchecked Sendable {
     private var constants = PresentEncoder.makeConstants(.standard)
 
     private struct Pipelines {
-        var bilinear, lanczos, sharp, copy, hud: MTLRenderPipelineState
+        var bilinear, lanczos, sharp, copy, sharpen, hud: MTLRenderPipelineState
     }
     /// Render pipelines cached by target pixel format.
     private var pipelines: [MTLPixelFormat: Pipelines] = [:]
@@ -67,7 +67,7 @@ final class PresentEncoder: @unchecked Sendable {
         let p = Pipelines(
             bilinear: try pipeline("present_fragment"), lanczos: try pipeline("present_downscale_fragment"),
             sharp: try pipeline("present_sharp_fragment"),
-            copy: try pipeline("copy_fragment"), hud: try pipeline("hud_fragment", blend: true))
+            copy: try pipeline("copy_fragment"), sharpen: try pipeline("sharpen_fragment"), hud: try pipeline("hud_fragment", blend: true))
         pipelines[format] = p
         return p
     }
@@ -75,6 +75,12 @@ final class PresentEncoder: @unchecked Sendable {
     /// 8-bit and 10-bit variants (offsets differ slightly per bit depth), computed once per mapping.
     private static func makeConstants(_ m: ColourMapping) -> (eight: PresentColourConstants, ten: PresentColourConstants) {
         (m.constants(tenBit: false), m.constants(tenBit: true))
+    }
+
+    /// MetalFX already restores edges; the slider (0...1.5) maps to 0...1 of the adaptive pass.
+    static func metalFXSharpening(_ sharpness: Float) -> Float {
+        guard sharpness.isFinite else { return 0 }
+        return min(max(sharpness / 1.5, 0), 1)
     }
 
     /// Aspect-fit rectangle of a `fw`x`fh` frame in a `dw`x`dh` target (whole pixels).
@@ -182,8 +188,11 @@ final class PresentEncoder: @unchecked Sendable {
         enc.label = "framelift.present.\(method.rawValue)"
         enc.setViewport(MTLViewport(originX: Double(fit.x), originY: Double(fit.y), width: Double(fit.w), height: Double(fit.h), znear: 0, zfar: 1))
         if let scaled {
-            enc.setRenderPipelineState(p.copy)
+            // The scaler output is exactly the viewport's size: sample it 1:1 from the viewport origin.
+            var sharpen = SIMD4<Float>(Self.metalFXSharpening(sharpness), 0, Float(fit.x), Float(fit.y))
+            enc.setRenderPipelineState(sharpen.x > 0 ? p.sharpen : p.copy)
             enc.setFragmentTexture(scaled, index: 0)
+            enc.setFragmentBytes(&sharpen, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
         } else {
             enc.setRenderPipelineState(method == .sharp ? p.sharp : (method == .lanczos ? p.lanczos : p.bilinear))
             enc.setFragmentTexture(yTex, index: 0)

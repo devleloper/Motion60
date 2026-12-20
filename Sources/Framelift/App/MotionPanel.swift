@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 struct MotionPanel: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var coordinator: StreamCoordinator
-    @AppStorage("motion60.lockCallback60") private var lockCallback60 = false
+    @AppStorage(DisplayCadence.lockSixtyKey) private var lockCallback60 = false
     @AppStorage(OutputResolution.key) private var outputHeight = 0
     @State private var showCalibration = false
     @State private var showReport = false
@@ -37,7 +37,6 @@ struct MotionPanel: View {
                 } else {
                     Toggle("Генерация", isOn: $model.settings.generateFrames)
                         .toggleStyle(.switch)
-                        .disabled(!AppleLLFIInterpolator.isSupported)
                 }
             }
             if streaming {
@@ -64,9 +63,9 @@ struct MotionPanel: View {
                     }.frame(width: 242)
                     Spacer()
                     Button("2K · 30 → 60 FPS") { qhd(interpolation: true) }
-                        .disabled(!AppleLLFIInterpolator.isSupported)
                     Button("2K · 60 FPS с PS5") { qhd(interpolation: false) }
                 }.disabled(busy)
+                pictureModes
                 presets
                 HStack(spacing: 12) {
                     displayPicker
@@ -98,11 +97,42 @@ struct MotionPanel: View {
         .onChange(of: busy) { if busy { showCalibration = false } }
     }
 
+    /// One click: stream, generation, generator, scaler and output for the whole session.
+    private var pictureModes: some View {
+        let current = PictureMode.matching(model.settings, outputHeight: outputHeight)
+        return HStack(spacing: 6) {
+            ForEach(PictureMode.allCases) { mode in
+                let selected = current == mode
+                Button { apply(mode) } label: {
+                    Text(mode.label)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(selected ? Color.black : Color.white)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                        .frame(maxWidth: .infinity, minHeight: 35)
+                        .background(selected ? accent : Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 9))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(mode.help + "  ⇧⌘B в игре — сравнить до/после.")
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .disabled(busy)
+            }
+        }
+    }
+
+    private func apply(_ mode: PictureMode) {
+        guard !busy else { return }
+        outputHeight = mode.outputResolution.rawValue
+        var value = model.settings
+        mode.apply(to: &value)
+        model.settings = value
+    }
+
     private var presets: some View {
         HStack(spacing: 6) {
             ForEach(MotionProfile.allCases) { option in
                 let selected = profile == option
-                let available = option == .direct || AppleLLFIInterpolator.isSupported
+                let available = true  // Metal Motion generates on every Metal GPU
                 Button { apply(option) } label: {
                     Text(option.label)
                         .font(.system(size: 13, weight: .semibold))
@@ -139,9 +169,9 @@ struct MotionPanel: View {
     private func qhd(interpolation: Bool) {
         guard !busy else { return }
         outputHeight = OutputResolution.qhd.rawValue
-        lockCallback60 = true
         var value = model.settings
         OutputResolution.configureQHD60(&value, interpolation: interpolation)
+        value.interpolator = .metalMotion
         model.settings = value
     }
 

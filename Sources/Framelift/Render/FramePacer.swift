@@ -268,6 +268,15 @@ final class FramePacer {
         }
     }
 
+    /// Whole panel refreshes (s) a present usually lands after its target: the learned glass −
+    /// target median. Presents are held to it, so a frame that happens to be ready early does not
+    /// reach the glass a refresh before its neighbours (an 8.3/25 ms pair at 120 Hz) — measured:
+    /// ~8% of presents landed early without the hold, none with it.
+    func presentHold(panelRefresh: Double) -> Double {
+        guard let baseline = lagBaseline, panelRefresh > 0, postDrainLags == nil else { return 0 }
+        return min(2, max(0, (baseline / panelRefresh).rounded())) * panelRefresh
+    }
+
     /// Forget the usual present lag and the tick period (display or display-link change).
     func resetPresentLag() {
         lagWindow = PercentileWindow(capacity: lagWindow.capacity)

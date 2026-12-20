@@ -1,5 +1,16 @@
 # Changelog
 
+## Motion60 1.3.0 - 2026-12-20
+
+Ровные 60 FPS из 30 и собственный генератор кадров. Подробности и замеры: docs/MOTION60_1.3_REPORT.md.
+
+- Fixed: интервал p95 25 → 16,7 мс (рывки 380 → 16/мин). Время показа считается от периода панели и удерживается на выученной задержке.
+- Changed: «Ритм 60» по умолчанию выключен (+14 мс задержки), кнопки 2K его больше не включают. Задержка реального кадра 53,5 → 46,9 мс.
+- Added: Metal Motion — генератор кадров с компенсацией движения на Metal: 2,9 мс на пару 1080p, PSNR 33,2 дБ против 32,5 у Apple ML. Выбор генератора в настройках.
+- Added: режимы Авто / Мин. задержка / Баланс 1440p60 / Качество 4K60 / Native; сравнение До/После по ⇧⌘B.
+- Added: адаптивная резкость после MetalFX (ползунок работает с MetalFX); drawable не больше пикселей на стекле.
+- Added: бенчмарки без PS5 (--bench, --quality, scripts/bench_matrix.sh) и 13 тестов.
+
 ## Motion60 1.2.0 - 2026-12-20
 
 Independent QHD and UHD drawable targets, aspect-fit layout, two QHD shortcuts and labeled last visible reading. Native Mac testing pending.

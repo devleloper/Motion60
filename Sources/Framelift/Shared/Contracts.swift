@@ -120,11 +120,13 @@ struct StreamSettings: Codable, Equatable, Sendable {
     var blendFallback: Bool = false
     var sharpness: Double = StreamSettingsLimits.defaultSharpness
     var upscaler: Upscaler = .sharp
+    /// Generator of the mid frames (Settings › Advanced).
+    var interpolator: InterpolatorKind = .metalMotion
 
     enum CodingKeys: String, CodingKey {
         case width, height, streamFPS, generateFrames, bitrateKbps, codec, targetDisplayID, fullscreen, sceneCutFallback
         case showOverlay, keepLLFIWarm, keepStaticOverlays, blendFallback, sharpness, upscaler
-        case protectSubtitles, hudRegions, audioOffsetMs, reticleInputProtection
+        case protectSubtitles, hudRegions, audioOffsetMs, reticleInputProtection, interpolator
     }
 }
 
@@ -154,6 +156,7 @@ extension StreamSettings {
         blendFallback = try c.decodeIfPresent(Bool.self, forKey: .blendFallback) ?? blendFallback
         sharpness = try c.decodeIfPresent(Double.self, forKey: .sharpness) ?? sharpness
         upscaler = (try? c.decodeIfPresent(Upscaler.self, forKey: .upscaler)) ?? upscaler
+        interpolator = (try? c.decodeIfPresent(InterpolatorKind.self, forKey: .interpolator)) ?? interpolator
     }
 }
 
