@@ -7,21 +7,21 @@
 - Apple ML generator: pairs it cannot finish in time (busy, or decoded ≥6 ms late) go to Metal Motion instead of being skipped; replay of a real session: ~37% fewer lost generated frames.
 - Modes enable full screen (windowed measured +12.5 ms); the render log shows the actual present hold in ms.
 
-- Changed: картинка выводится пиксель в пиксель с экраном во всех режимах. Баланс и Качество больше не рендерят фиксированные 1440p/2160p, которые macOS затем растягивала (на MacBook 3024×1701 это давало на 25% меньше деталей). Фиксированный размер, который не помещается в окно, становится точным размером окна (раньше получалось 3022×1700 для окна 3024×1700).
-- Changed: резкость после MetalFX в режимах по умолчанию 0,75 вместо 0,35: +7% деталей при −0,1 дБ PSNR.
-- Fixed: удержание показа (`FramePacer.presentHold`) училось на задержках, в которые уже входило само удержание, и могло только расти (до +16,7 мс). Теперь база берётся только из кадров без удержания (90‑й перцентиль), а добавка растёт, лишь если удержанные кадры всё ещё ложатся неровно (> 5% позже на ¾ обновления). На ProMotion MacBook: интервал p95/p99 20,8/25 → 16,7/16,7 мс в Балансе при той же задержке.
-- Added: `--upscale` — офлайн‑бенчмарк апскейла против эталона (PSNR и «детальность» для Catmull‑Rom, MetalFX с разной резкостью, растяжения компоновщиком и 720p + Apple ML SR).
+- Changed: the picture is rendered pixel-exact to the screen in every mode. Balanced and Quality no longer render a fixed 1440p/2160p that macOS then stretched (on a 3024×1701 MacBook that meant 25% less detail). A fixed size that does not fit the window now becomes the exact window size (previously a 3024×1700 window got 3022×1700).
+- Changed: post-MetalFX sharpening defaults to 0.75 instead of 0.35 in the default modes: +7% detail at −0.1 dB PSNR.
+- Fixed: the present hold (`FramePacer.presentHold`) learned from latencies that already included the hold itself, so it could only grow (up to +16.7 ms). The baseline now comes only from frames presented without a hold (90th percentile), and the extra hold grows only if held frames still land unevenly (> 5% later than ¾ of a refresh). On a ProMotion MacBook: interval p95/p99 20.8/25 → 16.7/16.7 ms in Balanced at the same latency.
+- Added: `--upscale` — offline upscaling benchmark against a reference (PSNR and "detail" for Catmull-Rom, MetalFX at several sharpness levels, compositor stretching and 720p + Apple ML SR).
 
 ## Motion60 1.3.0 - 2026-12-20
 
-Ровные 60 FPS из 30 и собственный генератор кадров. Подробности и замеры: docs/MOTION60_1.3_REPORT.md.
+Even 60 FPS from 30 and an in-house frame generator. Details and measurements: docs/MOTION60_1.3_REPORT.md.
 
-- Fixed: интервал p95 25 → 16,7 мс (рывки 380 → 16/мин). Время показа считается от периода панели и удерживается на выученной задержке.
-- Changed: «Ритм 60» по умолчанию выключен (+14 мс задержки), кнопки 2K его больше не включают. Задержка реального кадра 53,5 → 46,9 мс.
-- Added: Metal Motion — генератор кадров с компенсацией движения на Metal: 2,9 мс на пару 1080p, PSNR 33,2 дБ против 32,5 у Apple ML. Выбор генератора в настройках.
-- Added: режимы Авто / Мин. задержка / Баланс 1440p60 / Качество 4K60 / Native; сравнение До/После по ⇧⌘B.
-- Added: адаптивная резкость после MetalFX (ползунок работает с MetalFX); drawable не больше пикселей на стекле.
-- Added: бенчмарки без PS5 (--bench, --quality, scripts/bench_matrix.sh) и 13 тестов.
+- Fixed: interval p95 25 → 16.7 ms (hitches 380 → 16/min). Present time is derived from the panel period and held at the learned latency.
+- Changed: "60 Hz pacing" is now off by default (+14 ms latency), and the 2K buttons no longer turn it on. Real-frame latency 53.5 → 46.9 ms.
+- Added: Metal Motion — a motion-compensated frame generator on Metal: 2.9 ms per 1080p pair, PSNR 33.2 dB vs 32.5 for Apple ML. The generator can be chosen in Settings.
+- Added: Auto / Low latency / Balanced 1440p60 / Quality 4K60 / Native modes; Before/After comparison with ⇧⌘B.
+- Added: adaptive sharpening after MetalFX (the slider works with MetalFX); the drawable is never larger than the physical screen pixels.
+- Added: benchmarks without a PS5 (--bench, --quality, scripts/bench_matrix.sh) and 13 tests.
 
 ## Motion60 1.2.0 - 2026-12-20
 

@@ -26,16 +26,16 @@ struct MotionPanel: View {
                 Spacer()
                 if !history.points.isEmpty {
                     Button { showReport = true } label: {
-                        Label("Отчёт", systemImage: "chart.xyaxis.line")
+                        Label("Report", systemImage: "chart.xyaxis.line")
                     }
                 }
                 if !streaming {
                     Button { showCalibration = true } label: {
-                        Label("Подобрать режим", systemImage: "gauge.with.dots.needle.67percent")
+                        Label("Find best mode", systemImage: "gauge.with.dots.needle.67percent")
                     }
                     .disabled(busy)
                 } else {
-                    Toggle("Генерация", isOn: $model.settings.generateFrames)
+                    Toggle("Frame generation", isOn: $model.settings.generateFrames)
                         .toggleStyle(.switch)
                 }
             }
@@ -43,7 +43,7 @@ struct MotionPanel: View {
                 if history.live, let point = history.points.last {
                     if point.visible == false {
                         if let previous = history.lastVisiblePoint {
-                            Text("Последний замер видимого окна · " + previous.dimensions).font(.caption)
+                            Text("Last visible-window measurement · " + previous.dimensions).font(.caption)
                             MotionMetrics(point: previous)
                         }
                     } else {
@@ -52,33 +52,33 @@ struct MotionPanel: View {
                     }
                     Text(history.advice.title).font(.callout).foregroundStyle(accent)
                 } else {
-                    ProgressView("Собираю данные с экрана…").controlSize(.small)
+                    ProgressView("Collecting on-screen data…").controlSize(.small)
                 }
             } else {
                 HStack {
-                    Picker("Вывод Mac", selection: $outputHeight) {
+                    Picker("Mac output", selection: $outputHeight) {
                         ForEach(OutputResolution.allCases, id: \.rawValue) { option in
                             Text(option.label).tag(option.rawValue)
                         }
                     }.frame(width: 242)
                     Spacer()
                     Button("2K · 30 → 60 FPS") { qhd(interpolation: true) }
-                    Button("2K · 60 FPS с PS5") { qhd(interpolation: false) }
+                    Button("2K · 60 FPS from PS5") { qhd(interpolation: false) }
                 }.disabled(busy)
                 pictureModes
                 presets
                 HStack(spacing: 12) {
                     displayPicker
                     Spacer(minLength: 0)
-                    Toggle("Ритм 60", isOn: $lockCallback60)
+                    Toggle("60 Hz pacing", isOn: $lockCallback60)
                         .toggleStyle(.checkbox).disabled(busy)
-                        .help("Запросить 60 вызовов в секунду на экране 120 Гц со следующего подключения")
-                    Toggle("На весь экран", isOn: $model.settings.fullscreen)
+                        .help("Request 60 callbacks per second on a 120 Hz display, starting with the next connection")
+                    Toggle("Full screen", isOn: $model.settings.fullscreen)
                         .toggleStyle(.checkbox)
                         .disabled(busy)
                     Toggle("FPS", isOn: $model.settings.showOverlay)
                         .toggleStyle(.checkbox)
-                        .help("Показать статистику во время игры  ⇧⌘O")
+                        .help("Show stats during play  ⇧⌘O")
                 }
             }
         }
@@ -113,7 +113,7 @@ struct MotionPanel: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(mode.help + "  ⇧⌘B в игре — сравнить до/после.")
+                .help(mode.help + "  ⇧⌘B in game compares before/after.")
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .disabled(busy)
             }
@@ -153,13 +153,13 @@ struct MotionPanel: View {
 
     private var displayPicker: some View {
         Menu {
-            Button("Экран этого окна") { model.settings.targetDisplayID = nil }
+            Button("This window's display") { model.settings.targetDisplayID = nil }
             ForEach(model.displays) { display in
                 Button(display.label) { model.settings.targetDisplayID = display.id }
             }
         } label: {
             Label(model.settings.targetDisplayID.flatMap { id in model.displays.first { $0.id == id }?.label }
-                    ?? "Экран этого окна", systemImage: "display")
+                    ?? "This window's display", systemImage: "display")
                 .lineLimit(1)
         }
         .frame(maxWidth: 300, alignment: .leading)
@@ -188,12 +188,12 @@ private struct MotionMetrics: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            metric("На экране", String(format: "%.0f FPS", point.displayed))
-            metric("С консоли", String(format: "%.0f FPS", point.real))
-            metric("Добавлено", String(format: "%.0f FPS", point.generated))
-            metric("Масштаб", point.encodedScale.label)
-            metric("Видео на Mac", point.videoMs > 0 ? String(format: "%.1f мс", point.videoMs) : "—")
-            metric("Интервал p95", point.gapMs.map { String(format: "%.1f мс", $0) } ?? "—")
+            metric("Displayed", String(format: "%.0f FPS", point.displayed))
+            metric("From console", String(format: "%.0f FPS", point.real))
+            metric("Generated", String(format: "%.0f FPS", point.generated))
+            metric("Scale", point.encodedScale.label)
+            metric("Mac video", point.videoMs > 0 ? String(format: "%.1f ms", point.videoMs) : "—")
+            metric("Interval p95", point.gapMs.map { String(format: "%.1f ms", $0) } ?? "—")
         }
     }
 
@@ -213,18 +213,18 @@ private struct MotionReport: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Плавность игры").font(.title2.bold())
+            Text("Game smoothness").font(.title2.bold())
             if let point = history.lastVisiblePoint ?? history.points.last {
                 MotionMetrics(point: point)
                 Text(point.dimensions).font(.headline.monospacedDigit())
-                Text("Последний видимый замер при наличии · Задержка видео от получения на Mac до показа кадра, без времени отклика PS5.")
+                Text("Last visible measurement when available · Video latency from receipt on the Mac to frame display, excluding PS5 response time.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             let values = history.points.map(\.displayed)
             HStack {
-                Text("Вывод на экран").font(.headline)
+                Text("Display output").font(.headline)
                 Spacer()
-                Text(String(format: "Среднее %.1f FPS · Минимум %.0f FPS", history.meanFPS ?? 0, values.min() ?? 0))
+                Text(String(format: "Average %.1f FPS · Minimum %.0f FPS", history.meanFPS ?? 0, values.min() ?? 0))
                     .font(.callout).monospacedDigit()
             }
             HStack {
@@ -248,16 +248,16 @@ private struct MotionReport: View {
                     }
                     context.stroke(curve, with: .color(.teal), lineWidth: 2)
                 }
-                .accessibilityLabel("Частота вывода кадров")
+                .accessibilityLabel("Displayed frame rate")
             }
             .frame(height: 92).padding(.vertical, 6)
-            Text("Последние замеры (\(values.count) из 60) · примерно раз в секунду").font(.caption).foregroundStyle(.secondary)
+            Text("Recent samples (\(values.count) of 60) · about once per second").font(.caption).foregroundStyle(.secondary)
             Text(history.advice.title).font(.callout)
             if let exportError { Text(exportError).foregroundStyle(.red) }
             HStack {
-                Button("Сохранить CSV…", action: save)
+                Button("Save CSV…", action: save)
                 Spacer()
-                Button("Готово") { dismiss() }.keyboardShortcut(.defaultAction)
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
         }
         .padding(24).frame(width: 635)

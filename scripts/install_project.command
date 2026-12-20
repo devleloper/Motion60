@@ -10,20 +10,20 @@ fi
 case "${1:-}" in
   --help|-h)
     print -r -- "zsh Install.command [--copy-only | --build-only]"
-    print -r -- "По умолчанию копирует проект в ~/Development/Github, собирает и открывает ~/Applications/Motion60.app."
+    print -r -- "By default, copies the project to ~/Development/Github, builds it and opens ~/Applications/Motion60.app."
     exit 0 ;;
   --copy-only|--build-only|'') ;;
-  *) print -u2 -- "Неизвестный параметр. Используй --help."; exit 2 ;;
+  *) print -u2 -- "Unknown option. Use --help."; exit 2 ;;
 esac
 (( $# <= 1 )) || exit 2
 if [[ "${1:-}" != --copy-only ]]; then
   [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] || {
-    print -u2 -- "Для сборки открой этот файл на Mac с Apple Silicon. В Terminal должен быть выключен режим Rosetta."
+    print -u2 -- "To build, open this file on an Apple Silicon Mac. Terminal must not run under Rosetta."
     exit 1
   }
 fi
 [[ -s "$source_dir/Package.swift" && -s "$source_dir/scripts/install.sh" && -s "$source_dir/Sources/Framelift/App/MotionProfile.swift" ]] || {
-  print -u2 -- "Не найден проект Motion60. Распакуй ZIP целиком и оставь Install.command рядом с папкой Development."
+  print -u2 -- "Motion60 project not found. Unzip the whole archive and keep Install.command next to the Development folder."
   exit 1
 }
 parent="$HOME/Development/Github"
@@ -31,16 +31,16 @@ mkdir -p "$parent"
 destination="$parent/Framelift"
 if [[ "${source_dir:A}" != "${destination:A}" ]]; then
   if ! mkdir "$destination" 2>/dev/null; then
-    [[ -e "$destination" || -L "$destination" ]] || { print -u2 -- "Не удалось создать $destination"; exit 1; }
+    [[ -e "$destination" || -L "$destination" ]] || { print -u2 -- "Could not create $destination"; exit 1; }
     destination="$(mktemp -d "$parent/Motion60-1.2.0.XXXXXX")"
-    print -r -- "Папка Framelift уже занята. Сохраняю проект отдельно."
+    print -r -- "The Framelift folder already exists. Saving the project to a separate folder."
   fi
   # Existing directories are never merged or removed. Only project sources are in the ZIP.
   cp -R "$source_dir/." "$destination/"
 fi
 cd "$destination"
-print -r -- "Проект — $destination"
-print -r -- "Повторная сборка в этой же папке — zsh \"$destination/scripts/install.sh\""
+print -r -- "Project: $destination"
+print -r -- "Rebuild in this folder: zsh \"$destination/scripts/install.sh\""
 [[ "${1:-}" != --copy-only ]] || exit 0
-print -r -- "Для первой сборки нужны инструменты Xcode, Homebrew и интернет."
+print -r -- "The first build needs the Xcode tools, Homebrew and an internet connection."
 exec /bin/zsh "$destination/scripts/install.sh" "$@"

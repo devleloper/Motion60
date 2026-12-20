@@ -6,7 +6,7 @@ enum OutputResolution: Int, CaseIterable {
     static let key = "motion60.outputHeight"
     var label: String {
         switch self {
-        case .automatic: "Экран · пиксель в пиксель"
+        case .automatic: "Screen · pixel-exact"
         case .qhd: "2K · 2560×1440"
         case .uhd: "4K · 3840×2160"
         }
@@ -37,17 +37,17 @@ enum MotionProfile: String, CaseIterable, Identifiable, Equatable {
         switch self {
         case .smooth: "1080p · 30 → 60"
         case .light: "720p · 30 → 60"
-        case .automatic: "1080p · Авто"
-        case .direct: "1080p · без генерации"
+        case .automatic: "1080p · Auto"
+        case .direct: "1080p · Native"
         }
     }
 
     var help: String {
         switch self {
-        case .smooth: "Поток 30 FPS. Генерация промежуточных кадров и MetalFX для больших экранов."
-        case .light: "Поток 30 FPS с меньшей нагрузкой на Mac. Масштабирование Sharp."
-        case .automatic: "Поток 60 FPS. В локальной сети генерация включается при обнаружении пар повторов."
-        case .direct: "Поток 60 FPS без интерполяции. Подходит для игр с собственной частотой 60 FPS."
+        case .smooth: "30 FPS stream. Frame generation plus MetalFX for large displays."
+        case .light: "30 FPS stream with lighter load on the Mac. Sharp upscaling."
+        case .automatic: "60 FPS stream. On a local network, frame generation turns on when repeated frame pairs are detected."
+        case .direct: "60 FPS stream without interpolation. Best for games that run at a native 60 FPS."
         }
     }
 
@@ -114,7 +114,7 @@ struct MotionHistory: Equatable {
         var visible: Bool? = nil
         var submitted = 0.0, panelHz = 0.0
         var dimensions: String {
-            guard inputW > 0, outputW > 0 else { return "Ожидание кадра" }
+            guard inputW > 0, outputW > 0 else { return "Waiting for a frame" }
             return "\(inputW)×\(inputH) → \(outputW)×\(outputH)"
         }
         var real: Double { max(0, displayed - generated) }
@@ -124,15 +124,15 @@ struct MotionHistory: Equatable {
         case hidden, stalled, warming, display, network, generator, pacing, direct, stable
         var title: String {
             switch self {
-            case .hidden: "Окно игры скрыто. Вернись к трансляции для замера."
-            case .stalled: "Нет подтверждений показа кадров. Проверь видимость окна и подключение."
-            case .warming: "Собираю данные с экрана…"
-            case .display: "Для 60 FPS выбери на мониторе частоту от 60 Гц."
-            case .network: "Есть потери пакетов. Снизь битрейт или подключи PS5 по Ethernet."
-            case .generator: "Мало промежуточных кадров. Проверь режим 720p с генерацией."
-            case .pacing: "Кадры идут неровно. Сравни Sharp с MetalFX и проверь режим 60 или 120 Гц."
-            case .direct: "Идут только исходные кадры."
-            case .stable: "Вывод близок к 60 FPS."
+            case .hidden: "The game window is hidden. Return to the stream to measure."
+            case .stalled: "Frames aren't being confirmed as presented. Check window visibility and the connection."
+            case .warming: "Collecting data from the screen…"
+            case .display: "For 60 FPS, set your display to 60 Hz or higher."
+            case .network: "Packet loss detected. Lower the bitrate or connect the PS5 via Ethernet."
+            case .generator: "Too few generated frames. Check 720p mode with frame generation."
+            case .pacing: "Frame pacing is uneven. Compare Sharp with MetalFX and check 60 or 120 Hz mode."
+            case .direct: "Only source frames are being shown."
+            case .stable: "Output is close to 60 FPS."
             }
         }
     }
@@ -211,10 +211,10 @@ enum PictureMode: String, CaseIterable, Identifiable, Codable, Sendable {
 
     var label: String {
         switch self {
-        case .auto: "Авто"
-        case .lowLatency: "Мин. задержка"
-        case .balanced: "Баланс · 60"
-        case .quality: "Качество · 60"
+        case .auto: "Auto"
+        case .lowLatency: "Low latency"
+        case .balanced: "Balanced · 60"
+        case .quality: "Quality · 60"
         case .native: "Native"
         }
     }
@@ -222,15 +222,15 @@ enum PictureMode: String, CaseIterable, Identifiable, Codable, Sendable {
     var help: String {
         switch self {
         case .auto:
-            "Поток 1080p60. Игры на 30 FPS доводятся до 60 генерацией Metal Motion (включается сама по повторам кадров); MetalFX до разрешения экрана."
+            "1080p60 stream. 30 FPS games are brought up to 60 with Metal Motion frame generation (turns on automatically when frames repeat); MetalFX up to screen resolution."
         case .lowLatency:
-            "Поток 1080p60 без генерации, MetalFX до разрешения экрана. Самая низкая задержка."
+            "1080p60 stream without frame generation, MetalFX up to screen resolution. Lowest latency."
         case .balanced:
-            "Поток 1080p30 → 60 FPS генерацией Metal Motion (≈10 мс на пару), MetalFX точно до пикселей экрана (1440p на 2K, 2160p на 4K)."
+            "1080p30 stream → 60 FPS with Metal Motion frame generation (≈10 ms per pair), MetalFX pixel-exact to the screen (1440p on 2K, 2160p on 4K)."
         case .quality:
-            "Поток 1080p30 → 60 FPS генерацией Apple ML (лучше на мелких быстрых объектах, ≈14 мс на пару; запоздавшие пары берёт Metal Motion), MetalFX точно до пикселей экрана."
+            "1080p30 stream → 60 FPS with Apple ML frame generation (better on small fast objects, ≈14 ms per pair; late pairs fall back to Metal Motion), MetalFX pixel-exact to the screen."
         case .native:
-            "Поток 1080p60 как есть: без генерации и без повышения резкости."
+            "1080p60 stream as is: no frame generation and no sharpening."
         }
     }
 

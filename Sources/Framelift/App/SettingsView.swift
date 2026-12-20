@@ -17,10 +17,10 @@ struct SettingsView: View {
 
     var body: some View {
         TabView {
-            streamSettings.tabItem { Label("Трансляция", systemImage: "network") }
-            pictureSettings.tabItem { Label("Изображение", systemImage: "film") }
-            soundSettings.tabItem { Label("Звук", systemImage: "speaker.wave.2") }
-            advancedSettings.tabItem { Label("Дополнительно", systemImage: "slider.horizontal.3") }
+            streamSettings.tabItem { Label("Stream", systemImage: "network") }
+            pictureSettings.tabItem { Label("Picture", systemImage: "film") }
+            soundSettings.tabItem { Label("Sound", systemImage: "speaker.wave.2") }
+            advancedSettings.tabItem { Label("Advanced", systemImage: "slider.horizontal.3") }
         }
         .frame(width: 600, height: 560)
         .onAppear {
@@ -38,16 +38,16 @@ struct SettingsView: View {
         .sheet(isPresented: $showFrameCheck) {
             FrameGenerationCheckView(regions: $model.settings.hudRegions, automatic: model.settings.protectSubtitles)
         }
-        .confirmationDialog("Удалить журналы Motion60?", isPresented: $confirmDeleteLogs, titleVisibility: .visible) {
-            Button("Удалить журналы", role: .destructive) {
+        .confirmationDialog("Delete Motion60 logs?", isPresented: $confirmDeleteLogs, titleVisibility: .visible) {
+            Button("Delete Logs", role: .destructive) {
                 guard !model.coordinator.isActive else { return }
                 do { try LogFolders.deleteLogs() } catch { deleteError = error.localizedDescription }
                 refreshLogAvailability()
             }
         } message: {
-            Text("Видеозаписи сохранятся.")
+            Text("Video recordings will be kept.")
         }
-        .alert("Не удалось удалить журналы", isPresented: Binding(get: { deleteError != nil }, set: { if !$0 { deleteError = nil } })) {
+        .alert("Couldn't delete logs", isPresented: Binding(get: { deleteError != nil }, set: { if !$0 { deleteError = nil } })) {
             Button("OK") { deleteError = nil }
         } message: {
             Text(deleteError ?? "")
@@ -56,72 +56,72 @@ struct SettingsView: View {
 
     private var streamSettings: some View {
         Form {
-            Section("Профиль сети") {
-                Picker("Профиль", selection: Binding(get: { model.profileSelection }, set: { model.selectProfile($0) })) {
+            Section("Network profile") {
+                Picker("Profile", selection: Binding(get: { model.profileSelection }, set: { model.selectProfile($0) })) {
                     ForEach(ConnectionProfile.allCases) { Text($0.title).tag($0) }
                 }
-                .help("Локальная сеть или интернет выбираются в меню «Подключить».")
-                LabeledContent("Соединение", value: model.localConnectionName)
+                .help("Choose local network or internet in the Connect menu.")
+                LabeledContent("Connection", value: model.localConnectionName)
                 HStack {
                     Text("\(model.activeProfile.recommendedBitrate / 1000) Mbps · HEVC").foregroundStyle(.secondary)
                     Spacer()
-                    Button("По умолчанию") { model.restoreProfileDefaults() }
+                    Button("Defaults") { model.restoreProfileDefaults() }
                 }
             }
-            Section("Видеопоток") {
-                Toggle("Генерация кадров 30 → 60", isOn: $model.settings.generateFrames)
-                Picker("Вывод Mac", selection: $outputHeight) {
+            Section("Video stream") {
+                Toggle("Frame generation 30 → 60", isOn: $model.settings.generateFrames)
+                Picker("Mac output", selection: $outputHeight) {
                     ForEach(OutputResolution.allCases, id: \.rawValue) { option in
                         Text(option.label).tag(option.rawValue)
                     }
                 }
-                Text("«Экран» — точное разрешение экрана, пиксель в пиксель (самая чёткая картинка). 2K/4K — фиксированный размер: если экран больше, macOS дорастянет кадр и он станет мягче. Применяется при подключении.").settingsHelp()
-                Picker("Поток с PS5", selection: presetBinding) {
+                Text("“Screen” uses the display's exact resolution, pixel-exact (sharpest image). 2K/4K are fixed sizes: on a larger display macOS scales the frame up and it gets softer. Applies on connect.").settingsHelp()
+                Picker("PS5 stream", selection: presetBinding) {
                     ForEach(Self.presets) { Text($0.description(generating: model.settings.generateFrames)).tag($0) }
                 }
-                LabeledContent("Битрейт до") {
+                LabeledContent("Max bitrate") {
                     HStack {
                         Slider(value: bitrateBinding, in: bitrateRange, step: 1)
-                            .accessibilityLabel("Максимальный битрейт в мегабитах в секунду")
+                            .accessibilityLabel("Maximum bitrate in megabits per second")
                         Text("\(model.settings.bitrateKbps / 1000) Mbps").monospacedDigit().frame(width: 72, alignment: .trailing)
                     }
                 }
-                if model.coordinator.isActive { Text("Для смены разрешения, частоты потока или битрейта подключись заново.").settingsHelp() }
+                if model.coordinator.isActive { Text("Reconnect to change resolution, stream frame rate or bitrate.").settingsHelp() }
             }
-            Section("Игра через интернет") { InternetPlaySettings(account: model.psn) }
+            Section("Internet play") { InternetPlaySettings(account: model.psn) }
         }
         .formStyle(.grouped)
     }
 
     private var pictureSettings: some View {
         Form {
-            Section("Экран") {
-                Picker("Монитор", selection: $model.settings.targetDisplayID) {
-                    Text("Экран этого окна").tag(UInt32?.none)
-                    ForEach(model.displays) { Text($0.label + ($0.isBuiltIn ? " (встроенный)" : "")).tag(UInt32?.some($0.id)) }
-                    if let missingDisplayID { Text("Монитор отключён").tag(UInt32?.some(missingDisplayID)) }
+            Section("Display") {
+                Picker("Monitor", selection: $model.settings.targetDisplayID) {
+                    Text("This window's display").tag(UInt32?.none)
+                    ForEach(model.displays) { Text($0.label + ($0.isBuiltIn ? " (built-in)" : "")).tag(UInt32?.some($0.id)) }
+                    if let missingDisplayID { Text("Monitor disconnected").tag(UInt32?.some(missingDisplayID)) }
                 }
-                Toggle("На весь экран", isOn: $model.settings.fullscreen)
+                Toggle("Full screen", isOn: $model.settings.fullscreen)
             }
-            Section("Чёткость") {
-                Picker("Генератор кадров", selection: $model.settings.interpolator) {
+            Section("Clarity") {
+                Picker("Frame generator", selection: $model.settings.interpolator) {
                     ForEach(InterpolatorKind.allCases) { kind in
                         Text(kind.title).tag(kind)
                             .disabled(kind == .appleML && !AppleLLFIInterpolator.isSupported)
                     }
                 }
-                .help("Metal Motion: компенсация движения на GPU, ≈3 мс на пару 1080p. Apple ML: VideoToolbox LLFI, ≈11 мс, лучше на сложном движении (частицы, дым).")
-                Toggle("Защищать субтитры и интерфейс игры", isOn: $model.settings.protectSubtitles)
-                Toggle("Уменьшать шлейф прицела (эксперимент)", isOn: $model.settings.reticleInputProtection)
+                .help("Metal Motion: GPU motion compensation, ≈3 ms per 1080p pair. Apple ML: VideoToolbox LLFI, ≈11 ms, better on complex motion (particles, smoke).")
+                Toggle("Protect subtitles and game HUD", isOn: $model.settings.protectSubtitles)
+                Toggle("Reduce crosshair ghosting (experimental)", isOn: $model.settings.reticleInputProtection)
                     .disabled(!model.settings.protectSubtitles)
-                    .help("Защищает прицел до генерации. Возможны дополнительная задержка и искажения у прицела.")
-                LabeledContent("Выбрано областей защиты", value: "\(model.settings.hudRegions.count)")
-                Button("Проверить генерацию…") { showFrameCheck = true }
+                    .help("Protects the crosshair before frame generation. May add latency and artifacts around the crosshair.")
+                LabeledContent("Protected regions selected", value: "\(model.settings.hudRegions.count)")
+                Button("Check Frame Generation…") { showFrameCheck = true }
                     .disabled(model.coordinator.isActive)
-                    .help("Проверь тестовый ролик или запись и выдели области защиты интерфейса.")
+                    .help("Check a test clip or recording and mark HUD regions to protect.")
             }
-            Section("Масштабирование") {
-                Picker("Алгоритм", selection: $model.settings.upscaler) {
+            Section("Upscaling") {
+                Picker("Algorithm", selection: $model.settings.upscaler) {
                     Text("Sharp").tag(Upscaler.sharp)
                     Text("Apple MetalFX").tag(Upscaler.metalFX)
                     if AppleMLUpscaler.isSupported || model.settings.upscaler == .appleML {
@@ -129,16 +129,16 @@ struct SettingsView: View {
                     }
                 }
                 if model.settings.upscaler == .appleML {
-                    Text("Увеличивает подходящие кадры 720p до 1080p. Если времени мало, включается Sharp.").settingsHelp()
+                    Text("Upscales eligible 720p frames to 1080p. Falls back to Sharp when time is short.").settingsHelp()
                 }
-                LabeledContent("Резкость") {
+                LabeledContent("Sharpness") {
                     HStack {
                         Slider(value: $model.settings.sharpness, in: StreamSettingsLimits.sharpnessRange, step: 0.05)
-                            .accessibilityLabel("Резкость")
+                            .accessibilityLabel("Sharpness")
                         Text(model.settings.sharpness, format: .number.precision(.fractionLength(2))).monospacedDigit().frame(width: 42)
                     }
                 }
-                .help("С MetalFX — адаптивная к контрасту резкость после масштабирования (без ореолов).")
+                .help("With MetalFX: contrast-adaptive sharpening after upscaling (no halos).")
             }
         }
         .formStyle(.grouped)
@@ -146,17 +146,17 @@ struct SettingsView: View {
 
     private var soundSettings: some View {
         Form {
-            Section("Синхронизация звука") {
-                LabeledContent("Режим", value: "Авто")
-                LabeledContent("Сдвиг звука") {
+            Section("Audio sync") {
+                LabeledContent("Mode", value: "Auto")
+                LabeledContent("Audio offset") {
                     HStack {
                         Slider(value: $model.settings.audioOffsetMs, in: -250...250, step: 10)
-                            .accessibilityLabel("Сдвиг звука в миллисекундах")
+                            .accessibilityLabel("Audio offset in milliseconds")
                         Text("\(Int(model.settings.audioOffsetMs)) ms").monospacedDigit().frame(width: 62)
                     }
                 }
-                .help("Отрицательное значение сдвигает звук вперёд, положительное задерживает.")
-                Button("Сбросить сдвиг") { model.settings.audioOffsetMs = 0 }
+                .help("Negative values play audio earlier, positive values delay it.")
+                Button("Reset Offset") { model.settings.audioOffsetMs = 0 }
             }
 
         }
@@ -165,34 +165,34 @@ struct SettingsView: View {
 
     private var advancedSettings: some View {
         Form {
-            Section("Воспроизведение") {
-                Picker("Буферы вывода", selection: $buffering) {
+            Section("Playback") {
+                Picker("Output buffers", selection: $buffering) {
                     ForEach(DisplayBuffering.allCases.reversed()) { Text($0.title).tag($0) }
                 }
             }
-            Section("Контроллер") {
-                Picker("Вибрация", selection: $feedback) {
+            Section("Controller") {
+                Picker("Haptics", selection: $feedback) {
                     ForEach(DualSenseFeedbackMode.allCases) { Text($0.title).tag($0) }
                 }
-                .help("В автоматическом режиме все эффекты доступны по USB, стандартная вибрация работает и по Bluetooth.")
-                Picker("Сенсорная панель", selection: $touchpad) {
+                .help("In Auto mode all effects are available over USB; standard rumble also works over Bluetooth.")
+                Picker("Touchpad", selection: $touchpad) {
                     ForEach(TouchpadMode.allCases) { Text($0.title).tag($0) }
                 }
                 ControllerMappingView()
             }
-            Section("Диагностика") {
-                Toggle("Статистика на экране (⇧⌘O)", isOn: $model.settings.showOverlay)
-                    .help("Задержка видео на Mac не учитывает контроллер, сеть и обработку на PS5.")
-                Toggle("Писать журнал отладки", isOn: $debugLogs)
+            Section("Diagnostics") {
+                Toggle("On-screen stats (⇧⌘O)", isOn: $model.settings.showOverlay)
+                    .help("Mac video latency excludes the controller, network and PS5 processing.")
+                Toggle("Write debug log", isOn: $debugLogs)
                 HStack {
-                    Button("Экспорт…") { model.exportLogs() }
-                    Button("Показать") { model.revealLogs() }
-                    Button("Удалить…") { confirmDeleteLogs = true }.disabled(!hasSessionLogs || model.coordinator.isActive)
+                    Button("Export…") { model.exportLogs() }
+                    Button("Show") { model.revealLogs() }
+                    Button("Delete…") { confirmDeleteLogs = true }.disabled(!hasSessionLogs || model.coordinator.isActive)
                 }
             }
-            Section("Записи") {
-                Toggle("Сохранять исходное видео", isOn: $recordVideo)
-                    .help("До 5 минут без звука со следующего подключения.")
+            Section("Recordings") {
+                Toggle("Save source video", isOn: $recordVideo)
+                    .help("Up to 5 minutes, without audio, starting with the next connection.")
             }
         }
         .formStyle(.grouped)

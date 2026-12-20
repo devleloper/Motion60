@@ -11,8 +11,8 @@ struct CalibrationSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Label("Подбор режима", systemImage: "gauge.with.dots.needle.67percent").font(.title2.bold())
-            Text("Mac создаст промежуточные кадры для двух коротких тестовых сцен. Подключение к PS5 не требуется.")
+            Label("Find best mode", systemImage: "gauge.with.dots.needle.67percent").font(.title2.bold())
+            Text("The Mac will render generated frames for two short test scenes. No PS5 connection is needed.")
                 .fixedSize(horizontal: false, vertical: true)
             ForEach([1080, 720], id: \.self) { height in
                 trialRow(height)
@@ -20,18 +20,18 @@ struct CalibrationSheet: View {
             if done {
                 let choice = MotionTrial.recommendation(results)
                 Text(choice == .direct
-                     ? "Оба режима не прошли проверку. Можно запросить поток 60 FPS без генерации. Игра в 30 FPS при этом сохранит свою частоту."
-                     : "Рекомендуемый режим для игры в 30 FPS — \(choice.label).")
+                     ? "Neither mode passed. You can request a native 60 FPS stream instead; a 30 FPS game will keep its frame rate."
+                     : "Recommended mode for 30 FPS games: \(choice.label).")
                     .font(.headline).fixedSize(horizontal: false, vertical: true)
             }
-            Text("Критерий подбора — не менее 97% кадров за 33,3 мс и время генерации p95 до 26 мс. Сеть, масштабирование и частота показа на мониторе проверяются отдельно в игре.")
+            Text("Pass criteria: at least 97% of frames within 33.3 ms and p95 generation time under 26 ms. Network, scaling and display refresh are checked separately in game.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
-                Button(done ? "Закрыть" : "Отменить") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(done ? "Close" : "Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
                 if done {
-                    Button("Ещё раз") { done = false; results = []; runID = UUID() }
-                    Button("Применить") {
+                    Button("Run Again") { done = false; results = []; runID = UUID() }
+                    Button("Apply") {
                         apply(MotionTrial.recommendation(results))
                         dismiss()
                     }.keyboardShortcut(.defaultAction)
@@ -48,16 +48,16 @@ struct CalibrationSheet: View {
             Spacer()
             if let trial = results.first(where: { $0.height == height }) {
                 if let p95 = trial.p95 {
-                    Text(String(format: "%d из %d вовремя  ·  p95 %.1f мс", trial.onTime, trial.attempted, p95))
+                    Text(String(format: "%d of %d on time  ·  p95 %.1f ms", trial.onTime, trial.attempted, p95))
                         .font(.callout.monospacedDigit())
                     Image(systemName: trial.qualifies ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
                         .foregroundStyle(trial.qualifies ? Color.green : Color.orange)
-                        .accessibilityLabel(trial.qualifies ? "Проверка пройдена" : "Мало запаса времени")
-                } else { Text("Генерация недоступна").foregroundStyle(.secondary) }
+                        .accessibilityLabel(trial.qualifies ? "Passed" : "Too little headroom")
+                } else { Text("Frame generation unavailable").foregroundStyle(.secondary) }
             } else if testing == height {
                 ProgressView().controlSize(.small)
-                Text("Проверка…")
-            } else { Text("В очереди").foregroundStyle(.secondary) }
+                Text("Testing…")
+            } else { Text("Queued").foregroundStyle(.secondary) }
         }
         .padding(12).background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
     }

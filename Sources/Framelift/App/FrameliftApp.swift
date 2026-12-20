@@ -52,48 +52,48 @@ struct FrameliftApp: App {
                 if let license = Bundle.main.url(forResource: "LICENSE", withExtension: nil),
                     let notices = Bundle.main.url(forResource: "THIRD_PARTY_NOTICES", withExtension: "md")
                 {
-                    Button("Показать лицензии в Finder") {
+                    Button("Show Licenses in Finder") {
                         NSWorkspace.shared.activateFileViewerSelecting([license, notices])
                     }
                 }
             }
-            CommandMenu("Трансляция") {
-                Button(model.coordinator.isRecording ? "Остановить запись" : "Начать запись") { model.coordinator.toggleRecording() }
+            CommandMenu("Stream") {
+                Button(model.coordinator.isRecording ? "Stop Recording" : "Start Recording") { model.coordinator.toggleRecording() }
                     .keyboardShortcut("r", modifiers: [.command, .shift])
                     .disabled(!model.coordinator.isRecording && model.coordinator.phase != .streaming)
-                Button("Сохранить снимок экрана") { model.coordinator.saveScreenshot() }
+                Button("Save Screenshot") { model.coordinator.saveScreenshot() }
                     .keyboardShortcut("s", modifiers: [.command, .shift])
                     .disabled(model.coordinator.phase != .streaming)
-                Button(model.coordinator.microphoneRequested ? "Выключить микрофон PS5" : "Включить микрофон PS5") {
+                Button(model.coordinator.microphoneRequested ? "Turn Off PS5 Microphone" : "Turn On PS5 Microphone") {
                     model.coordinator.toggleMicrophone()
                 }
                 .disabled(model.coordinator.phase != .streaming)
                 Divider()
-                Button("Отключиться") { model.coordinator.stop() }
+                Button("Disconnect") { model.coordinator.stop() }
                     .keyboardShortcut("q", modifiers: [.command, .shift])
                     .disabled(!model.coordinator.isActive)
-                Toggle("Генерация кадров", isOn: $model.settings.generateFrames)
+                Toggle("Frame Generation", isOn: $model.settings.generateFrames)
                     .keyboardShortcut("g", modifiers: [.command, .shift])
-                Button("Сменить масштабирование · Sharp / MetalFX") {
+                Button("Switch Upscaling · Sharp / MetalFX") {
                     model.settings.upscaler = model.settings.upscaler == .metalFX ? .sharp : .metalFX
                 }
                 .keyboardShortcut("u", modifiers: [.command, .shift])
-                Toggle("Статистика на экране", isOn: $model.settings.showOverlay)
+                Toggle("On-Screen Statistics", isOn: $model.settings.showOverlay)
                     .keyboardShortcut("o", modifiers: [.command, .shift])
-                Button("Проверка задержки кнопкой Options") {
+                Button("Latency Test with Options Button") {
                     model.coordinator.streamWindowToggledLatencyProbe()
                     model.settings.showOverlay = true  // the probe reports in the overlay
                 }
                 .keyboardShortcut("l", modifiers: [.command, .shift])
                 .disabled(!model.coordinator.isActive || !model.coordinator.debugLogs)
                 Divider()
-                Button("Найти консоли") { Task { await model.discover() } }
+                Button("Find Consoles") { Task { await model.discover() } }
                     .keyboardShortcut("r")
                     .disabled(model.isDiscovering)
                 Divider()
-                Button("Показать записи в Finder") { model.revealRecordings() }
-                Button("Показать журналы в Finder") { model.revealLogs() }
-                Button("Экспорт журналов…") { model.exportLogs() }
+                Button("Show Recordings in Finder") { model.revealRecordings() }
+                Button("Show Logs in Finder") { model.revealLogs() }
+                Button("Export Logs…") { model.exportLogs() }
             }
         }
 

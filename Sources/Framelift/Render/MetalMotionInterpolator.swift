@@ -32,8 +32,8 @@ enum InterpolatorKind: String, CaseIterable, Identifiable, Codable, Sendable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .appleML: "Apple ML (качество)"
-        case .metalMotion: "Metal Motion (мин. задержка)"
+        case .appleML: "Apple ML (quality)"
+        case .metalMotion: "Metal Motion (low latency)"
         }
     }
 }

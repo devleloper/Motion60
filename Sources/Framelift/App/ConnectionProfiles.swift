@@ -7,11 +7,11 @@ enum ConnectionProfile: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .automatic: "Авто (рекомендуется)"
+        case .automatic: "Auto (recommended)"
         case .wifi: "Wi-Fi"
         case .ethernet: "Ethernet"
-        case .internet: "Вне дома"
-        case .custom: "Свой профиль"
+        case .internet: "Away from home"
+        case .custom: "Custom profile"
         }
     }
 

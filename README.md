@@ -1,77 +1,89 @@
 # Motion60 · 1.3.0
 
-> **Motion60** — форк [Framelift](https://github.com/talha90a1/framelift) от talha90a1: клиент PS5 Remote Play для Mac с Apple Silicon, который превращает поток 1080p30 в ровные 60 FPS (генерация кадров Metal Motion или Apple ML, MetalFX до пикселей экрана). Лицензия та же — GNU AGPL-3.0, см. [LICENSE](LICENSE). Изменения относительно Framelift — в [CHANGELOG.md](CHANGELOG.md) и [docs/MOTION60_1.3_REPORT.md](docs/MOTION60_1.3_REPORT.md). PlayStation и PS5 — товарные знаки Sony Interactive Entertainment; проект с Sony не связан.
+> **Motion60** is a fork of [Framelift](https://github.com/talha90a1/framelift) by talha90a1: a PS5 Remote Play client for Apple Silicon Macs that turns a 1080p30 stream into even 60 FPS (Metal Motion or Apple ML frame generation, MetalFX up to the screen's pixels). Same license, GNU AGPL-3.0; see [LICENSE](LICENSE). Changes from Framelift are listed in [CHANGELOG.md](CHANGELOG.md) and [docs/MOTION60_1.3_REPORT.md](docs/MOTION60_1.3_REPORT.md). PlayStation and PS5 are trademarks of Sony Interactive Entertainment; this project is not affiliated with Sony.
 
-**Вывод 2K и 4K.** Заверши трансляцию через Esc. На главной панели выбери «2K · 30 → 60 FPS» для игры в 30 FPS либо «2K · 60 FPS с PS5» для игры с собственным режимом 60 FPS. Оба профиля выбирают полноэкранный режим, MetalFX, статистику и «Ритм 60». Подключись снова. На экране ожидается 1920×1080 → 2560×1440. Пресеты ниже меняют только параметры потока и обработки. Отдельно доступен выбор «Трансляция → Вывод Mac» с вариантом 4K. Разрешение задаёт размер текстуры Metal. Физический видеорежим монитора выбирается в macOS. На меньших дисплеях изображение будет уменьшено. Если плавность падает, верни «Авто · по окну». При скрытии игры главная панель помечает последний видимый замер, а CSV сохраняет и скрытые интервалы.
+**2K and 4K output.** End the stream with Esc. On the main panel choose "2K · 30 → 60 FPS" for a game running at 30 FPS, or "2K · 60 FPS from PS5" for a game with its own 60 FPS mode. Both profiles select full screen, MetalFX, stats and "60 Hz pacing". Connect again. Expect 1920×1080 → 2560×1440 on screen. The presets below change only stream and processing settings. A separate "Stream → Mac output" choice offers a 4K option. The resolution sets the size of the Metal texture. The monitor's physical display mode is chosen in macOS. On smaller displays the picture is scaled down. If smoothness drops, go back to "Screen · pixel-exact". When the game is hidden, the main panel marks the last visible reading, and the CSV keeps the hidden intervals too.
 
-**Новая проверка для монитора 120 Гц.** Перед подключением включи «Ритм 60». Это экспериментальный запрос на 60 вызовов вывода в секунду. Если стало хуже, сними отметку и подключись снова. В статистике ⇧⌘O видны размеры входного кадра и выходной текстуры Metal. Размер текстуры может отличаться от разрешения сигнала на кабеле. Для сравнения запиши два сеанса по 30 секунд с открытым окном игры. Экспортируй отчёт после каждого сеанса. В CSV window_visible отражает видимость окна по данным macOS, submitted_fps — отправку кадров на вывод, displayed_fps — подтверждение показа, panel_hz — частоту режима монитора, refresh_hz — период планировщика в пересчёте на Гц.
+**New check for 120 Hz monitors.** Turn on "60 Hz pacing" before connecting. It is an experimental request for 60 present calls per second. If things get worse, clear the checkbox and connect again. The ⇧⌘O stats show the input frame size and the output Metal texture size. The texture size can differ from the signal resolution on the cable. To compare, record two 30-second sessions with the game window open. Export a report after each session. In the CSV, window_visible reflects window visibility as reported by macOS, submitted_fps the frames submitted for display, displayed_fps the confirmed presents, panel_hz the monitor's mode refresh rate, and refresh_hz the scheduler period converted to Hz.
 
-Клиент PS5 Remote Play для Mac с Apple Silicon. Для игры в 30 FPS рассчитан на показ до 60 кадров в секунду с помощью интерполяции Apple VideoToolbox. Изображение выводится через Metal на выбранный экран. Стартовый профиль для Mac mini M4 Pro запрашивает 1080p при 30 FPS и включает MetalFX, если доступна интерполяция.
+A PS5 Remote Play client for Apple Silicon Macs. For games running at 30 FPS it is designed to show up to 60 frames per second using Apple VideoToolbox interpolation. The picture is output through Metal to the chosen screen. The starting profile for a Mac mini M4 Pro requests 1080p at 30 FPS and turns on MetalFX when interpolation is available.
 
-**Статус сборки** — исходный код и установщик для локальной сборки. В ZIP нет готового бинарного файла. Приложение, Metal и связь с PS5 ещё не проверялись на Mac. Измерений производительности GTA VI нет.
+**Build status:** prebuilt app on the Releases page, plus source code and an installer for local builds. Tested with a real PS5 on a MacBook Pro M4 Pro, on the built-in 120 Hz ProMotion display and on an external 120/144 Hz monitor. There are no GTA VI performance measurements.
 
-## Установка
+## Download
 
-1. Нужен Mac с Apple Silicon. Рекомендуется macOS 27, для macOS 26 сборка экспериментальная. Оригинальный Framelift 1.0.5 требует macOS 27. На macOS 26 возможны проблемы с моделями VideoToolbox, совместимостью SDK и генерацией.
-2. Установи [Xcode](https://developer.apple.com/xcode/) с macOS SDK 26 или новее и открой его один раз для завершения настройки. Понадобится [Homebrew](https://brew.sh/). Первая сборка требует интернета. Закрой запущенные Framelift и Motion60.
-3. Распакуй весь ZIP. Открой Terminal, набери `zsh ` с пробелом, перетащи в окно файл `Install.command` из распакованной папки и нажми Enter. Установщик скопирует исходники и Git в `~/Development/Github/Framelift`. Если там уже есть проект, копия получит отдельную папку `Motion60-1.3.0.XXXXXX` в том же каталоге.
-4. Дождись завершения. Скрипт проверит инструменты, установит недостающие зависимости через Homebrew, создаст локальное окружение Python, скачает исходники chiaki-ng и Veyra по закреплённым ревизиям, соберёт клиент и откроет `~/Applications/Motion60.app`. Предыдущую версию Motion60 с тем же идентификатором он сохранит рядом. Подпись локальная, без нотариального заверения Apple.
+1. Download `Motion60-<version>-macOS-arm64.zip` from the [GitHub Releases page](https://github.com/devleloper/Motion60/releases).
+2. Unzip it and move `Motion60.app` to Applications.
+3. The app is signed ad hoc and not notarized. On first launch, right-click the app and choose **Open**, or run:
 
-Чтобы повторить сборку после ошибки, используй путь, который установщик вывел в строке «Повторная сборка». Для стандартной папки команда такая.
+```zsh
+xattr -dr com.apple.quarantine /Applications/Motion60.app
+```
+
+Requires an Apple Silicon Mac with macOS 26 or later (macOS 27 recommended).
+
+## Building from source
+
+1. You need an Apple Silicon Mac. macOS 27 is recommended; on macOS 26 the build is experimental. The original Framelift 1.0.5 requires macOS 27. On macOS 26 there may be problems with VideoToolbox models, SDK compatibility and frame generation.
+2. Install [Xcode](https://developer.apple.com/xcode/) with the macOS 26 SDK or later and open it once to finish setup. You will need [Homebrew](https://brew.sh/). The first build needs an internet connection. Quit Framelift and Motion60 if they are running.
+3. Unzip the whole archive. Open Terminal, type `zsh` followed by a space, drag the `Install.command` file from the unzipped folder into the window and press Enter. The installer copies the sources and Git to `~/Development/Github/Framelift`. If a project is already there, the copy goes to a separate `Motion60-1.3.0.XXXXXX` folder in the same directory.
+4. Wait for it to finish. The script checks the tools, installs missing dependencies with Homebrew, creates a local Python environment, downloads the chiaki-ng and Veyra sources at pinned revisions, builds the client and opens `~/Applications/Motion60.app`. A previous Motion60 version with the same identifier is kept alongside. The app is signed locally and not notarized by Apple.
+
+To rebuild after an error, use the path the installer printed on the "Rebuild" line. For the default folder, the command is:
 
 ```zsh
 zsh "$HOME/Development/Github/Framelift/scripts/install.sh"
 ```
 
-Если проект уже открыт в Terminal, достаточно `zsh scripts/install.sh`. Параметр `--build-only` оставит приложение в `dist/Motion60.app` без установки. Внешний `Install.command --copy-only` только копирует проект. Не редактируй файлы в автоматически пересобираемых папках `third_party` и `build`.
+If the project is already open in Terminal, `zsh scripts/install.sh` is enough. The `--build-only` option leaves the app in `dist/Motion60.app` without installing it. The outer `Install.command --copy-only` only copies the project. Do not edit files in the automatically rebuilt `third_party` and `build` folders.
 
-## Первая игра
+## First game
 
-1. Подключи монитор к Mac, в настройках macOS выбери 60 или 120 Гц, если этот режим доступен. Для первой проверки лучше подключить PS5 и Mac по Ethernet к одному роутеру.
-2. В Motion60 нажми **Подобрать режим**. После двух тестов выбери **Применить**. Укажи монитор, отметь **На весь экран** и **FPS**.
-3. На PS5 включи **Настройки → Система → Дистанционная игра → Включить дистанционную игру**. Привязку выполняй в одной локальной сети. Если Mac спрашивает о доступе к локальной сети, разреши его для поиска консоли.
-4. Нажми **Поиск** или **⌘R**, затем **Привязать…** у PS5. Кнопка «+» позволяет указать IP вручную. Войди в тот же аккаунт PlayStation либо укажи известный ID аккаунта. На PS5 открой **Привязать устройство** (Pair Device) и введи восьмизначный код в Motion60. Никому не отправляй код, ссылку завершения входа или данные учётной записи.
-5. Подключи DualSense к Mac по USB или Bluetooth. Нажми **Подключить** у консоли. Отдельно запускать официальный PS Remote Play не нужно.
+1. Connect a monitor to the Mac and select 60 or 120 Hz in macOS settings if that mode is available. For the first test, it is best to connect the PS5 and the Mac to the same router over Ethernet.
+2. In Motion60, click **Find best mode**. After the two tests, choose **Apply**. Pick the monitor and check **Full screen** and **FPS**.
+3. On the PS5, turn on **Settings → System → Remote Play → Enable Remote Play**. Pair on the same local network. If the Mac asks for local network access, allow it so the console can be found.
+4. Click **Search** or press **⌘R**, then **Pair…** next to the PS5. The "+" button lets you enter an IP address manually. Sign in to the same PlayStation account or enter a known account ID. On the PS5, open **Link Device** and enter the eight-digit code in Motion60. Never share the code, the sign-in completion link or your account details with anyone.
+5. Connect a DualSense to the Mac over USB or Bluetooth. Click **Connect** next to the console. There is no need to launch the official PS Remote Play app.
 
-## Какой режим выбрать
+## Which mode to choose
 
-| Режим | Входной поток | Когда выбирать |
+| Mode | Input stream | When to choose it |
 | --- | --- | --- |
-| 1080p · 30 → 60 | 1080p30 | Первый вариант для игры с ограничением 30 FPS. Промежуточные кадры и MetalFX при увеличении. |
-| 720p · 30 → 60 | 720p30 | Если Mac не успевает обрабатывать 1080p. Меньше деталей, ниже нагрузка. Включается Sharp. |
-| 1080p · Авто | 1080p60 | Для игр с переменной частотой в локальной сети. Клиент ищет устойчивое чередование повторов и новых кадров. По интернету поток 60 FPS идёт напрямую. |
-| 1080p · без генерации | 1080p60 | Игры с собственными 60 FPS и сравнение отклика. Консоль может присылать повторяющиеся изображения. |
+| 1080p · 30 → 60 | 1080p30 | First choice for games capped at 30 FPS. Generated frames, plus MetalFX when upscaling. |
+| 720p · 30 → 60 | 720p30 | If the Mac cannot keep up with 1080p. Less detail, lower load. Turns on Sharp. |
+| 1080p · Auto | 1080p60 | For games with a variable frame rate on a local network. The client looks for a steady pattern of repeated and new frames. Over the internet, a 60 FPS stream is shown directly. |
+| 1080p · Native | 1080p60 | Games with their own 60 FPS and latency comparisons. The console may send repeated images. |
 
-После смены разрешения, битрейта или частоты входного потока переподключись. В настройках изображения доступны защита субтитров и HUD, ручные области защиты, экспериментальная защита прицела и, на совместимых системах, Apple ML для 720p. Настройки сети сохраняются отдельно для Wi-Fi, Ethernet и интернета.
+Reconnect after changing the input stream resolution, bitrate or frame rate. The picture settings offer subtitle and HUD protection, manual protection regions, experimental crosshair protection and, on compatible systems, Apple ML for 720p. Network settings are saved separately for Wi-Fi, Ethernet and the internet.
 
-## Проверка плавности
+## Checking smoothness
 
-- **⇧⌘O** показывает или скрывает статистику в игре. При ровной интерполяции ожидай около `30 real + 30 gen`. Число **real** отражает показанные кадры из потока. Оно включает повторы от консоли и не измеряет частоту движка игры.
-- **⇧⌘G** переключает генерацию без смены входного потока. На одной и той же сцене сравни равномерный поворот камеры и движение вокруг мелких объектов с генерацией и без неё. Отключение в режиме 30 FPS оставляет вход 30 FPS.
-- **⇧⌘U** переключает Sharp и MetalFX. Проверь тонкие линии, текст и листву на мониторе. В статистике виден последний алгоритм, выбранный при кодировании вывода. При совпадении размеров будет `1:1`. При недоступности MetalFX возможен переход на Sharp.
-- **Esc** завершает трансляцию. В основном окне нажми **Отчёт → Сохранить CSV…**. В отчёте до 60 последних замеров с интервалом около секунды. Время «Видео на Mac» измеряется с момента приёма исходного кадра на Mac до его показа. Полная задержка от нажатия на контроллер до реакции игры будет больше.
-- **Интервал p95** показывает, за какое время укладываются 95% интервалов между показами. При ровных 60 FPS на 60 Гц ориентир около 16,7 мс. Если среднее близко к 60, а p95 регулярно выше 25 мс, проверь 60 или 120 Гц, затем Sharp и 720p. При потерях пакетов проверь Ethernet и снизь битрейт в разделе «Трансляция».
+- **⇧⌘O** shows or hides the in-game stats. With even interpolation, expect about `30 real + 30 gen`. The **real** count reflects frames from the stream that were shown. It includes repeats from the console and does not measure the game engine's frame rate.
+- **⇧⌘G** toggles frame generation without changing the input stream. In the same scene, compare a steady camera pan and motion around small objects with and without frame generation. Turning it off in 30 FPS mode keeps the 30 FPS input.
+- **⇧⌘U** toggles Sharp and MetalFX. Check thin lines, text and foliage on the monitor. The stats show the last algorithm selected when encoding the output. When the sizes match, it shows `1:1`. If MetalFX is unavailable, it may fall back to Sharp.
+- **Esc** ends the stream. In the main window, click **Report → Save CSV…**. The report holds up to the last 60 samples, taken about one second apart. "Mac video" time is measured from when the source frame arrives on the Mac until it is shown. The full latency from a controller press to the game's response is longer.
+- **Interval p95** shows the time within which 95% of intervals between presents fall. At an even 60 FPS on 60 Hz, the target is about 16.7 ms. If the average is close to 60 but p95 is regularly above 25 ms, check 60 or 120 Hz, then Sharp and 720p. With packet loss, check Ethernet and lower the bitrate in the "Stream" section.
 
-Синтетическая проверка до подключения оценивает только генератор. В каждом разрешении он обрабатывает 60 пар с периодом 33,3 мс. Рекомендация требует не менее 97% своевременных результатов и p95 времени генерации до 26 мс. Сеть, декодирование игры, вывод на монитор и отклик контроллера оцениваются отдельно. При провале обеих проверок доступен режим без генерации.
+The synthetic check before connecting evaluates only the generator. At each resolution it processes 60 pairs with a 33.3 ms period. A recommendation requires at least 97% on-time results and a p95 generation time of up to 26 ms. The network, game decoding, monitor output and controller response are evaluated separately. If both checks fail, Native mode is available.
 
-## Ограничения и данные
+## Limitations and data
 
-- Цель — до 60 показанных кадров в секунду. Частота симуляции и опроса управления на PS5 остаётся прежней. Интерполяция может добавить задержку, а в динамике возможны шлейфы и искажения. При опоздании промежуточного кадра приоритет получает исходный.
-- Максимальный запрос к консоли в этом клиенте — 1080p SDR. На мониторе 1440p или 4K выполняется пространственное масштабирование. Здесь нет NVIDIA DLSS, доступа к буферу глубины или векторам движения игрового движка. HDR не поддерживается.
-- В полноэкранном режиме клиент может временно выбрать на отдельном мониторе частоту, кратную 60 Гц, сохраняя разрешение. Для встроенных, зеркальных и VRR-экранов действует отдельная логика исходного Framelift.
-- Данные привязки хранятся в `~/Library/Application Support/Motion60`. Журналы находятся в `~/Library/Logs/Motion60`. Отчёт CSV содержит показатели и режимы без видео, PIN и идентификаторов пользователя. Настройки и записи отделены от Framelift. Некоторые дополнительные окна и сообщения об ошибках остались на английском.
+- The goal is up to 60 displayed frames per second. The PS5's simulation and input polling rates stay the same. Interpolation can add latency, and trails and artifacts are possible in motion. When a generated frame is late, the real frame takes priority.
+- The maximum this client requests from the console is 1080p SDR. On a 1440p or 4K monitor, spatial upscaling is applied. There is no NVIDIA DLSS and no access to the game engine's depth buffer or motion vectors. HDR is not supported.
+- In full screen, the client can temporarily select a refresh rate that is a multiple of 60 Hz on a separate monitor, keeping the resolution. Built-in, mirrored and VRR screens follow the original Framelift logic.
+- Pairing data is stored in `~/Library/Application Support/Motion60`. Logs are in `~/Library/Logs/Motion60`. The CSV report contains metrics and modes, with no video, PIN or user identifiers. Settings and records are kept separate from Framelift.
 
-## Исходный код и проверка
+## Source code and testing
 
-Ветка `local/motion60` основана на [Framelift v1.0.5](https://github.com/talha90a1/framelift/tree/v1.0.5), коммит `365013083b3b65240fd9b9a1245aeeff281e4b58`. В архиве локальный Git с историей до этого коммита и remote `upstream`. Сравнение — `git diff v1.0.5..HEAD`. Исходный README доступен через `git show v1.0.5:README.md`. Название внутренней цели SwiftPM и исполняемого файла осталось `Framelift`. Автообновление из исходного проекта отключено.
+The `main` branch is based on [Framelift v1.0.5](https://github.com/talha90a1/framelift/tree/v1.0.5), commit `365013083b3b65240fd9b9a1245aeeff281e4b58`. The archive includes a local Git repository with history up to that commit and an `upstream` remote. To compare: `git diff v1.0.5..HEAD`. The original README is available via `git show v1.0.5:README.md`. The internal SwiftPM target and the executable are still named `Framelift`. Auto-update from the original project is disabled.
 
-В Linux с Swift 6.2 прошли 64 теста переносимой логики. Дополнительно прошёл C++ тест доставки видео с AddressSanitizer и UndefinedBehaviorSanitizer. Воспроизведение проверок из корня проекта требует Swift 6, Python 3 и компилятора C++20.
+On Linux with Swift 6.2, 64 tests of the portable logic passed. A C++ video delivery test also passed under AddressSanitizer and UndefinedBehaviorSanitizer. Reproducing the checks from the project root requires Swift 6, Python 3 and a C++20 compiler.
 
 ```sh
 python3 scripts/test_portable.py
 sh Tests/video_delivery_test.sh asan
 ```
 
-На Mac после сборки можно выполнить `xcrun swift test --no-parallel`. Отдельные GPU-тесты фильтра запускаются через `xcrun swift test --filter SharpUpscalingTests`. Сценарий для macOS в GitHub Actions запускается только вручную. Публикация или загрузка проекта на GitHub для локальной сборки не требуется.
+On a Mac, after building, you can run `xcrun swift test --no-parallel`. The separate GPU filter tests run with `xcrun swift test --filter SharpUpscalingTests`. The macOS workflow in GitHub Actions runs only manually. Publishing or uploading the project to GitHub is not required for a local build.
 
-Изменения перечислены в [CHANGELOG.md](CHANGELOG.md). Лицензия [AGPL-3.0-only](LICENSE). Сторонние компоненты перечислены в [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Motion60 — независимая модификация. PlayStation, PS5 и DualSense являются товарными знаками Sony Interactive Entertainment.
+Changes are listed in [CHANGELOG.md](CHANGELOG.md). License: [AGPL-3.0-only](LICENSE). Third-party components are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Motion60 is an independent modification. PlayStation, PS5 and DualSense are trademarks of Sony Interactive Entertainment.

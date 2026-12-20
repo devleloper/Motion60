@@ -14,7 +14,7 @@ enum StreamPreset: String, CaseIterable, Identifiable {
 
     func description(generating: Bool) -> String {
         if !generating { return "\(height)p · \(fps) fps" }
-        return fps == 60 ? "\(height)p · 60 / Авто" : title
+        return fps == 60 ? "\(height)p · 60 / Auto" : title
     }
 
     private var is1080: Bool { self == .p1080fps30 || self == .p1080fps60 }

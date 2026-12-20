@@ -19,13 +19,13 @@ struct ConsoleListView: View {
                 .padding(.vertical, 10)
             List {
                 if let status = input.controllerStatus {
-                    Section("Контроллер") {
+                    Section("Controller") {
                         ControllerSetupView(status: status, didUnpair: input.didUnpairDualSense)
                     }
                 }
-                Section("Мои консоли") {
+                Section("My consoles") {
                     if store.consoles.isEmpty {
-                        Text("Включи PS5 и нажми «+» для привязки консоли.")
+                        Text("Turn on your PS5 and click “+” to pair it.")
                             .foregroundStyle(.secondary)
                     }
                     ForEach(store.consoles) { console in
@@ -38,24 +38,24 @@ struct ConsoleListView: View {
                         }
                         .contextMenu {
                             if console.lastSettings != nil {
-                                Button("Вернуть последние настройки") { model.useLastSettings(console) }
+                                Button("Restore Last Settings") { model.useLastSettings(console) }
                             }
-                            Button("Привязать заново…") { pairing = PairRequest(host: console.host) }
-                            Button("Удалить…", role: .destructive) { removing = console }
+                            Button("Pair Again…") { pairing = PairRequest(host: console.host) }
+                            Button("Remove…", role: .destructive) { removing = console }
                         }
                     }
                 }
                 if !model.unpairedDiscovered.isEmpty {
-                    Section("В локальной сети") {
+                    Section("On local network") {
                         ForEach(model.unpairedDiscovered) { found in
                             HStack {
                                 VStack(alignment: .leading) {
                                     Text(found.name)
-                                    Text("\(found.address) · \(found.standby ? "Режим покоя" : "Включена")")
+                                    Text("\(found.address) · \(found.standby ? "Rest mode" : "On")")
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                Button("Привязать…") { pairing = PairRequest(host: found.address) }
+                                Button("Pair…") { pairing = PairRequest(host: found.address) }
                             }
                         }
                     }
@@ -77,23 +77,23 @@ struct ConsoleListView: View {
                     if model.isDiscovering {
                         ProgressView().controlSize(.small)
                     } else {
-                        Label("Поиск", systemImage: "antenna.radiowaves.left.and.right")
+                        Label("Search", systemImage: "antenna.radiowaves.left.and.right")
                     }
                 }
-                .help("Найти PS5 в локальной сети")
+                .help("Find a PS5 on the local network")
                 .disabled(model.isDiscovering)
                 Button {
                     pairing = PairRequest(host: model.unpairedDiscovered.first?.address ?? "")
                 } label: {
-                    Label("Добавить PS5", systemImage: "plus")
+                    Label("Add PS5", systemImage: "plus")
                 }
-                .help("Привязать PS5 с помощью кода из настроек дистанционной игры")
+                .help("Pair a PS5 using the code from its Remote Play settings")
                 Button { showCableSetup = true } label: {
                     Label("Ethernet", systemImage: "cable.connector")
                 }
-                .help("Подключение PS5 по кабелю")
+                .help("Connect a PS5 by cable")
                 SettingsLink {
-                    Label("Настройки", systemImage: "gearshape")
+                    Label("Settings", systemImage: "gearshape")
                 }
             }
         }
@@ -106,13 +106,13 @@ struct ConsoleListView: View {
                 .environmentObject(model)
         }
         .confirmationDialog(
-            "Удалить \(removing?.nickname ?? "консоль")?",
+            "Remove \(removing?.nickname ?? "console")?",
             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
             presenting: removing
         ) { console in
-            Button("Удалить", role: .destructive) { store.remove(console.id) }
+            Button("Remove", role: .destructive) { store.remove(console.id) }
         } message: { _ in
-            Text("Для повторной привязки потребуется новый код с PS5.")
+            Text("To pair again, you will need a new code from the PS5.")
         }
         .alert(item: $model.errorAlert) { alert in
             Alert(title: Text(alert.title), message: Text(alert.message))
@@ -132,11 +132,11 @@ private struct CableTip: View {
         HStack(spacing: 10) {
             Image(systemName: "cable.connector")
                 .foregroundStyle(.secondary)
-            Text("Для стабильной связи подключи PS5 по Ethernet.")
+            Text("For a stable connection, connect your PS5 with an Ethernet cable.")
                 .font(.callout)
             Spacer()
-            Button("Настроить", action: showSetup)
-            Button("Больше не показывать", action: hide)
+            Button("Set Up", action: showSetup)
+            Button("Don’t Show Again", action: hide)
                 .buttonStyle(.borderless)
                 .font(.callout)
         }
@@ -151,26 +151,26 @@ private struct CableSetupSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Подключение по Ethernet").font(.title2.bold())
+            Text("Ethernet connection").font(.title2.bold())
             VStack(alignment: .leading, spacing: 8) {
-                Text("Подключить").font(.headline)
-                Text("1. Соедини PS5 и Mac кабелем Ethernet. Для MacBook понадобится адаптер USB-C.")
-                Text("2. На PS5 открой **Настройки › Сеть › Настройки › Установить соединение с Интернетом** и выбери проводную сеть.")
-                Text("3. В Motion60 нажми **Поиск**, затем привяжи или подключи консоль.")
+                Text("Connect").font(.headline)
+                Text("1. Connect the PS5 and the Mac with an Ethernet cable. A MacBook needs a USB-C adapter.")
+                Text("2. On the PS5, open **Settings › Network › Settings › Set Up Internet Connection** and choose the wired network.")
+                Text("3. In Motion60, click **Search**, then pair or connect the console.")
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("Общий доступ к интернету с Mac (по желанию)").font(.headline)
-                Text("1. Открой **Системные настройки › Основные › Общий доступ**.")
-                Text("2. Нажми **ⓘ** рядом с пунктом **Общий интернет**. Выбери раздачу с **Wi-Fi** на Ethernet и нажми **Готово**.")
-                Text("3. Включи **Общий интернет**.")
+                Text("Share the Mac’s internet connection (optional)").font(.headline)
+                Text("1. Open **System Settings › General › Sharing**.")
+                Text("2. Click **ⓘ** next to **Internet Sharing**. Share from **Wi-Fi** to Ethernet and click **Done**.")
+                Text("3. Turn on **Internet Sharing**.")
             }
             .fixedSize(horizontal: false, vertical: true)
 
             HStack {
                 Spacer()
-                Button("Открыть общий доступ") { NSWorkspace.shared.open(Self.sharingSettings) }
-                Button("Готово") { dismiss() }
+                Button("Open Sharing") { NSWorkspace.shared.open(Self.sharingSettings) }
+                Button("Done") { dismiss() }
                     .keyboardShortcut(.defaultAction)
             }
         }
@@ -206,24 +206,24 @@ private struct PairedConsoleRow: View {
             }
             Spacer()
             Menu {
-                Button("В локальной сети", action: connect)
-                Button("Через интернет…", action: internet)
+                Button("On Local Network", action: connect)
+                Button("Over the Internet…", action: internet)
                 Divider()
-                Button("Только разбудить", action: wake).disabled(found?.standby == false)
-            } label: { Text("Подключить") } primaryAction: { connect() }
+                Button("Wake Only", action: wake).disabled(found?.standby == false)
+            } label: { Text("Connect") } primaryAction: { connect() }
             .menuStyle(.borderedButton)
             .buttonStyle(.borderedProminent)
             .fixedSize()
             .disabled(busy)
-            .help("Подключиться по локальной сети или выбрать в меню доступ через интернет")
+            .help("Connect over the local network, or choose internet access from the menu")
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .contain)
     }
 
     private var statusText: String {
-        guard let found else { return "Не найдена в локальной сети" }
-        return found.standby ? "Режим покоя" : "Готова"
+        guard let found else { return "Not found on local network" }
+        return found.standby ? "Rest mode" : "Ready"
     }
 
     private var statusColor: Color {
@@ -249,13 +249,13 @@ private struct StatusBar: View {
                 Spacer()
                 switch coordinator.phase {
                 case .connecting:
-                    Button("Отменить") { coordinator.stop() }
-                if coordinator.isRecording { Button("Остановить запись") { coordinator.toggleRecording() } }
+                    Button("Cancel") { coordinator.stop() }
+                if coordinator.isRecording { Button("Stop Recording") { coordinator.toggleRecording() } }
                 case .streaming:
-                    Button(coordinator.isRecording ? "Остановить запись" : "Запись") { coordinator.toggleRecording() }
-                    Button("Отключиться") { coordinator.stop() }
+                    Button(coordinator.isRecording ? "Stop Recording" : "Record") { coordinator.toggleRecording() }
+                    Button("Disconnect") { coordinator.stop() }
                 case .idle, .stopping:
-                    if model.busyMessage != nil { Button("Отменить") { model.cancelPendingConnection() } }
+                    if model.busyMessage != nil { Button("Cancel") { model.cancelPendingConnection() } }
                 }
             }
             if let message = coordinator.recordingMessage {
@@ -273,8 +273,8 @@ private struct StatusBar: View {
         switch coordinator.phase {
         case .idle: return nil
         case .connecting(let text): return text
-        case .streaming: return "Идёт трансляция"
-        case .stopping: return "Завершаю сеанс…"
+        case .streaming: return "Streaming"
+        case .stopping: return "Ending session…"
         }
     }
 

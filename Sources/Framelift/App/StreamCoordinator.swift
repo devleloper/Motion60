@@ -162,9 +162,9 @@ final class StreamCoordinator: ObservableObject {
         compareSaved = nil
         guard isActive else { return }
         if settings.generateFrames != newSettings.generateFrames {
-            engine?.showNotice(newSettings.generateFrames ? "Генерация включена" : "Генерация выключена", seconds: 2)
+            engine?.showNotice(newSettings.generateFrames ? "Frame generation on" : "Frame generation off", seconds: 2)
         } else if settings.upscaler != newSettings.upscaler {
-            engine?.showNotice("Масштабирование · " + newSettings.upscaler.rawValue, seconds: 2)
+            engine?.showNotice("Upscaling · " + newSettings.upscaler.rawValue, seconds: 2)
         }
         if settings.generateFrames != newSettings.generateFrames || settings.upscaler != newSettings.upscaler {
             motionHistory.suspendLive()
@@ -574,7 +574,7 @@ final class StreamCoordinator: ObservableObject {
         lastWeakNotice = now
         lossySeconds.removeAll()
         Diagnostics.shared.event("weak connection notice")
-        engine?.showNotice("Нестабильная связь. Снизь битрейт в настройках или подключись по кабелю.", seconds: 6)
+        engine?.showNotice("Unstable connection. Lower the bitrate in Settings or use a wired connection.", seconds: 6)
     }
 
     private static func describe(_ event: SessionEvent) -> String {
@@ -712,13 +712,13 @@ extension StreamCoordinator: StreamWindowDelegate {
             settings.generateFrames = saved.generateFrames
             settings.upscaler = saved.upscaler
             settings.sharpness = saved.sharpness
-            engine.showNotice("После · Motion60", seconds: 2)
+            engine.showNotice("After · Motion60", seconds: 2)
         } else {
             compareSaved = settings
             settings.generateFrames = false
             settings.upscaler = .sharp
             settings.sharpness = 0
-            engine.showNotice("До · исходный поток (⇧⌘B — вернуть)", seconds: 2)
+            engine.showNotice("Before · source stream (⇧⌘B to return)", seconds: 2)
         }
         motionHistory.suspendLive()
         sampleAfter = HostClock.seconds(HostClock.now()) + 1.4
