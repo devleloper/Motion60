@@ -17,7 +17,7 @@ fail() { print -u2 -r -- "$*"; exit 1; }
 [[ "$(uname -m)" == arm64 ]] || fail "Open Terminal natively on Apple Silicon, with Run using Rosetta turned off."
 OS_VERSION="$(sw_vers -productVersion)"
 (( ${OS_VERSION%%.*} >= 26 )) || fail "Motion60 needs macOS 26 or later. This Mac runs $OS_VERSION."
-print -- "Motion60 1.4.0 — native Apple Silicon build. macOS 26 support is experimental."
+print -- "Motion60 1.4.1 — native Apple Silicon build. macOS 26 support is experimental."
 sdk_usable() {
   local version
   version=$(DEVELOPER_DIR="$1" xcrun --sdk macosx --show-sdk-version 2>/dev/null) || return 1

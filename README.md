@@ -1,4 +1,4 @@
-# Motion60 · 1.4.0
+# Motion60 · 1.4.1
 
 > **Motion60** is a fork of [Framelift](https://github.com/talha90a1/framelift) by talha90a1: a PS5 Remote Play client for Apple Silicon Macs that turns a 1080p30 stream into even 60 FPS (Metal Motion or Apple ML frame generation, MetalFX up to the screen's pixels). Same license, GNU AGPL-3.0; see [LICENSE](LICENSE). Changes from Framelift are listed in [CHANGELOG.md](CHANGELOG.md) and [docs/MOTION60_1.3_REPORT.md](docs/MOTION60_1.3_REPORT.md). PlayStation and PS5 are trademarks of Sony Interactive Entertainment; this project is not affiliated with Sony.
 
@@ -12,7 +12,7 @@ A PS5 Remote Play client for Apple Silicon Macs. For games running at 30 FPS it 
 
 ## Download
 
-1. Download `Motion60-1.4.0-macOS-arm64.zip` from the [GitHub Releases page](https://github.com/devleloper/Motion60/releases).
+1. Download `Motion60-1.4.1-macOS-arm64.zip` from the [GitHub Releases page](https://github.com/devleloper/Motion60/releases).
 2. Unzip it and move `Motion60.app` to Applications.
 3. The app is signed ad hoc and not notarized. On first launch, right-click the app and choose **Open**, or run:
 
@@ -26,7 +26,7 @@ Requires an Apple Silicon Mac with macOS 26 or later (macOS 27 recommended).
 
 1. You need an Apple Silicon Mac. macOS 27 is recommended; on macOS 26 the build is experimental. The original Framelift 1.0.5 requires macOS 27. On macOS 26 there may be problems with VideoToolbox models, SDK compatibility and frame generation.
 2. Install [Xcode](https://developer.apple.com/xcode/) with the macOS 26 SDK or later and open it once to finish setup. You will need [Homebrew](https://brew.sh/). The first build needs an internet connection. Quit Framelift and Motion60 if they are running.
-3. Unzip the whole archive. Open Terminal, type `zsh` followed by a space, drag the `Install.command` file from the unzipped folder into the window and press Enter. The installer copies the sources and Git to `~/Development/Github/Framelift`. If a project is already there, the copy goes to a separate `Motion60-1.4.0.XXXXXX` folder in the same directory.
+3. Unzip the whole archive. Open Terminal, type `zsh` followed by a space, drag the `Install.command` file from the unzipped folder into the window and press Enter. The installer copies the sources and Git to `~/Development/Github/Framelift`. If a project is already there, the copy goes to a separate `Motion60-1.4.1.XXXXXX` folder in the same directory.
 4. Wait for it to finish. The script checks the tools, installs missing dependencies with Homebrew, creates a local Python environment, downloads the chiaki-ng and Veyra sources at pinned revisions, builds the client and opens `~/Applications/Motion60.app`. A previous Motion60 version with the same identifier is kept alongside. The app is signed locally and not notarized by Apple.
 
 To rebuild after an error, use the path the installer printed on the "Rebuild" line. For the default folder, the command is:

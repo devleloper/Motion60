@@ -1,5 +1,9 @@
 # Changelog
 
+## Motion60 1.4.1 - 2026-12-21
+
+- Changed: new Motion60 app icon (replaces the Framelift icon).
+
 ## Motion60 1.4.0 - 2026-12-20
 
 - Present hold: extra hold is given back after ~20 s of even presents (it stayed +8.3 ms for a whole real session), with a doubling back-off if it has to come straight back; the raise now also catches a ProMotion panel splitting presents between its 0/4.17 ms grid points (12.5/20.8 ms intervals). Bench, built-in 120 Hz, 30 s: Apple ML interval p95/p99 16.7/16.7, 22 hitches/min; Metal Motion 16.7/25.0, 18 hitches/min (was 24–30).
