@@ -1,23 +1,23 @@
 #!/bin/zsh
 # SPDX-License-Identifier: AGPL-3.0-only
-# Build the local Motion60 fork. The SwiftPM executable keeps its upstream name.
+# Build Slipstream, a fork of Framelift. The SwiftPM executable keeps its upstream name.
 set -euo pipefail
 ROOT="${0:A:h:h}"
 cd "$ROOT"
 CONFIG=release
 INSTALL=0
-# The file name only: the installer, the release workflow and copies already in use expect Motion60.app.
-NAME=Motion60
+# The file name only: the installer and the release workflow expect Slipstream.app.
+NAME=Slipstream
 for arg in "$@"; do
   case "$arg" in
     --debug) CONFIG=debug ;;
     --install) INSTALL=1 ;;
     --name=*) NAME="${arg#--name=}" ;;
-    *) print -u2 -- "Usage: scripts/bundle_app.sh [--debug] [--install] [--name=Motion60]"; exit 2 ;;
+    *) print -u2 -- "Usage: scripts/bundle_app.sh [--debug] [--install] [--name=Slipstream]"; exit 2 ;;
   esac
 done
 [[ "$NAME" =~ '^[A-Za-z0-9-]+$' ]] || { print -u2 -- "The name may contain letters, digits and hyphens only."; exit 2; }
-[[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] || { print -u2 -- "Motion60 must be built on an Apple Silicon Mac."; exit 1; }
+[[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] || { print -u2 -- "Slipstream must be built on an Apple Silicon Mac."; exit 1; }
 [[ -d build/chiaki-dist/lib && -d build/chiaki-dist/include/openssl ]] || { print -u2 -- "Dependencies are missing. Run scripts/install.sh --build-only."; exit 1; }
 for icon in Resources/AppIcon.icon/icon.json Resources/AppIcon.icns; do
   [[ -s "$icon" ]] || { print -u2 -- "$icon is missing."; exit 1; }
@@ -26,14 +26,14 @@ xcrun swift build -c "$CONFIG" --arch arm64 --product Framelift
 BIN_DIR="$(xcrun swift build -c "$CONFIG" --arch arm64 --show-bin-path)"
 [[ -x "$BIN_DIR/Framelift" ]] || { print -u2 -- "Built executable not found: $BIN_DIR/Framelift"; exit 1; }
 mkdir -p "$ROOT/dist"
-STAGE="$(mktemp -d "$ROOT/dist/.motion60-bundle.XXXXXX")"
+STAGE="$(mktemp -d "$ROOT/dist/.slipstream-bundle.XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
-APP="$STAGE/Motion60.app"
+APP="$STAGE/Slipstream.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/Framelift" "$APP/Contents/MacOS/Framelift"
 if [[ "$CONFIG" == release ]]; then
   # Crash reports are symbolicated from the dSYM; the shipped binary drops the debug map and its build paths.
-  dsymutil "$APP/Contents/MacOS/Framelift" -o "$STAGE/Motion60.app.dSYM"
+  dsymutil "$APP/Contents/MacOS/Framelift" -o "$STAGE/Slipstream.app.dSYM"
   strip -S "$APP/Contents/MacOS/Framelift"
 fi
 cp Resources/Info.plist "$APP/Contents/Info.plist"
@@ -75,7 +75,7 @@ fi
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 # Ad-hoc signing supports a local build. Notarization would also need a Developer ID identity, the hardened
 # runtime and its entitlements (microphone, Apple Events), none of which this script sets up.
-codesign --force --sign "${MOTION60_SIGN_IDENTITY:--}" --entitlements Resources/Framelift.entitlements "$APP"
+codesign --force --sign "${SLIPSTREAM_SIGN_IDENTITY:-${MOTION60_SIGN_IDENTITY:--}}" --entitlements Resources/Framelift.entitlements "$APP"
 codesign --verify --deep --strict "$APP"
 FINAL="$ROOT/dist/$NAME.app"
 [[ ! -L "$FINAL" ]] || { print -u2 -- "Refusing to replace a symbolic link: $FINAL"; exit 1; }
@@ -84,7 +84,7 @@ mv "$APP" "$FINAL"
 # A dSYM left from an earlier build would not match this binary, so it is removed even when this build makes none.
 [[ ! -L "$FINAL.dSYM" ]] || { print -u2 -- "Refusing to replace a symbolic link: $FINAL.dSYM"; exit 1; }
 rm -rf "$FINAL.dSYM"
-[[ ! -d "$STAGE/Motion60.app.dSYM" ]] || mv "$STAGE/Motion60.app.dSYM" "$FINAL.dSYM"
+[[ ! -d "$STAGE/Slipstream.app.dSYM" ]] || mv "$STAGE/Slipstream.app.dSYM" "$FINAL.dSYM"
 print -- "Built $FINAL ($CONFIG)."
 if (( INSTALL )); then
   /bin/zsh "$ROOT/scripts/install_app.sh" "$FINAL"

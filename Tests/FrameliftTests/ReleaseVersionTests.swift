@@ -14,7 +14,7 @@ struct ReleaseVersionTests {
 
         let readme = try String(contentsOf: root.appendingPathComponent("README.md"), encoding: .utf8)
         #expect(readme.hasPrefix("# Slipstream · \(version)\n"))
-        let namedInReadme = readme.matches(of: /Motion60-(\d+\.\d+\.\d+)/).map { String($0.1) }
+        let namedInReadme = readme.matches(of: /Slipstream-(\d+\.\d+\.\d+)/).map { String($0.1) }
         #expect(!namedInReadme.isEmpty)
         #expect(namedInReadme.allSatisfy { $0 == version })
 

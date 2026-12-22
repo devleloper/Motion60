@@ -28,7 +28,7 @@ package enum UpscaleBench {
         var scenes: [BenchScene] = [.pan, .spin, .particles, .hud, .dark, .race]
         var frames = 12
         var codecKbps: Int? = 15000
-        var out = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("motion60-upscale")
+        var out = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("slipstream-upscale")
 
         static func parse(_ args: [String]) throws -> Options {
             var o = Options()

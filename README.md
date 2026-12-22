@@ -1,4 +1,4 @@
-# Slipstream · 2.0.0
+# Slipstream · 2.0.1
 
 Slipstream is a PS5 Remote Play client for Apple Silicon Macs. It brings games that run at 30 FPS up to 60 with frame generation, scales the picture to the pixels of your display with MetalFX, and has DualSense support with vibration, adaptive triggers and motion.
 
@@ -7,7 +7,7 @@ Slipstream is a PS5 Remote Play client for Apple Silicon Macs. It brings games t
   <img src="docs/images/home-dark.png" alt="The Home screen with a console, a controller and the Play button" width="780">
 </picture>
 
-Slipstream was called Motion60 up to version 1.4.1. It is a fork of [Framelift](https://github.com/talha90a1/framelift) by talha90a1, under the same license, the GNU AGPL-3.0. The app file `Motion60.app` and its data folders keep the earlier name, so an update keeps your consoles, settings and sign-in.
+Slipstream was called Motion60 up to version 1.4.1. It is a fork of [Framelift](https://github.com/talha90a1/framelift) by talha90a1, under the same license, the GNU AGPL-3.0. Its data folders keep the earlier name, so an update keeps your consoles, settings and sign-in.
 
 ## Features
 
@@ -23,8 +23,8 @@ Slipstream was called Motion60 up to version 1.4.1. It is a fork of [Framelift](
 
 You need a Mac with Apple Silicon and macOS 26 or later. macOS 27 is recommended.
 
-1. Download `Motion60-2.0.0-macOS-arm64.zip` from the [Releases page](https://github.com/devleloper/Slipstream/releases).
-2. Unzip it and move `Motion60.app` to Applications. macOS shows it as Slipstream.
+1. Download `Slipstream-2.0.1-macOS-arm64.dmg` from the [Releases page](https://github.com/devleloper/Slipstream/releases).
+2. Open it and drag Slipstream onto Applications. If you have an earlier version there, delete its `Motion60.app`: your data stays.
 3. Open it. The app is signed ad hoc and not notarized, so macOS blocks the first launch. Allow it under **System Settings › Privacy & Security › Open Anyway**.
 
 ## First game
@@ -104,7 +104,7 @@ cd Slipstream
 zsh scripts/install.sh
 ```
 
-The script installs the missing Homebrew packages, builds the pinned chiaki-ng and Veyra sources and the app, and puts `Motion60.app` in `~/Applications`. An earlier version is kept beside it. With `--build-only` the app stays in `dist/`.
+The script installs the missing Homebrew packages, builds the pinned chiaki-ng and Veyra sources and the app, and puts `Slipstream.app` in `~/Applications`. An earlier version is kept beside it. With `--build-only` the app stays in `dist/`.
 
 The versions of the linked Homebrew libraries are pinned in `BREW_LIBRARIES` in `scripts/build_chiaki.sh`. The build stops and names the library if yours differs.
 

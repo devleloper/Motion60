@@ -1,11 +1,11 @@
 #!/bin/zsh
-# Motion60 on-screen benchmark matrix (no PS5 needed). Run with the Mac unlocked and the target
+# Slipstream on-screen benchmark matrix (no PS5 needed). Run with the Mac unlocked and the target
 # display awake; it keeps the display on while it runs. ~12 min (add --long for the 30-min run).
 # Exits 1 when any run misses its targets or does not finish.
 #   zsh scripts/bench_matrix.sh [--long] [OUT_DIR]
 set -euo pipefail
 ROOT=${0:A:h:h}
-APP=$ROOT/dist/Motion60.app
+APP=$ROOT/dist/Slipstream.app
 BIN=$APP/Contents/MacOS/Framelift
 LONG=0
 [[ ${1:-} == --long ]] && { LONG=1; shift }

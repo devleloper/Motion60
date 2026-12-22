@@ -30,7 +30,7 @@ final class FrameliftAppDelegate: NSObject, NSApplicationDelegate {
 /// `--bench` runs the on-screen benchmark (no PS5 needed) instead of the app; `--quality` and
 /// `--upscale` run the offline generated-frame and upscaling benchmarks.
 @main
-enum Motion60Entry {
+enum SlipstreamEntry {
     static func main() {
         if QualityBench.requested(CommandLine.arguments) {
             QualityBench.main()

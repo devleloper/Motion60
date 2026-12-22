@@ -10,7 +10,7 @@ fi
 case "${1:-}" in
   --help|-h)
     print -r -- "zsh Install.command [--copy-only | --build-only]"
-    print -r -- "By default, copies the project to ~/Development/Github, builds it and opens ~/Applications/Motion60.app."
+    print -r -- "By default, copies the project to ~/Development/Github, builds it and opens ~/Applications/Slipstream.app."
     exit 0 ;;
   --copy-only|--build-only|'') ;;
   *) print -u2 -- "Unknown option. Use --help."; exit 2 ;;
@@ -24,7 +24,7 @@ if [[ "${1:-}" != --copy-only ]]; then
 fi
 [[ -s "$source_dir/Package.swift" && -s "$source_dir/scripts/install.sh" && -s "$source_dir/Resources/Info.plist" \
   && -s "$source_dir/Sources/Framelift/FrameliftApp.swift" ]] || {
-  print -u2 -- "Motion60 project not found. Unzip the whole archive and keep Install.command next to the Development folder."
+  print -u2 -- "Slipstream project not found. Unzip the whole archive and keep Install.command next to the Development folder."
   exit 1
 }
 parent="$HOME/Development/Github"
@@ -34,7 +34,7 @@ if [[ "${source_dir:A}" != "${destination:A}" ]]; then
   if ! mkdir "$destination" 2>/dev/null; then
     [[ -e "$destination" || -L "$destination" ]] || { print -u2 -- "Could not create $destination"; exit 1; }
     version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$source_dir/Resources/Info.plist")"
-    destination="$(mktemp -d "$parent/Motion60-$version.XXXXXX")"
+    destination="$(mktemp -d "$parent/Slipstream-$version.XXXXXX")"
     print -r -- "The Framelift folder already exists. Saving the project to a separate folder."
   fi
   # Existing directories are never merged or removed. Only project sources are in the ZIP.

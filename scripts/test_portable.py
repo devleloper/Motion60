@@ -19,7 +19,7 @@ def portable(text):
     return text.replace("import Testing\n", "import Testing\n@testable import Framelift\n", 1)
 
 
-with tempfile.TemporaryDirectory(prefix="motion60-tests-") as temp:
+with tempfile.TemporaryDirectory(prefix="slipstream-tests-") as temp:
     package = Path(temp)
     library = package / "Sources" / "Framelift"
     checks = package / "Tests" / "FrameliftTests"
