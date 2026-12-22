@@ -1,10 +1,10 @@
 # Third-party notices
 
-Motion60, a modified version of [Framelift 1.0.5](https://github.com/talha90a1/framelift/tree/v1.0.5), as a whole is licensed under AGPL-3.0-only ([LICENSE](LICENSE)). This file lists its third-party code and assets, with upstream sources and licenses. License texts are in [licenses/](licenses/).
+Slipstream (formerly Motion60), a modified version of [Framelift 1.0.5](https://github.com/talha90a1/framelift/tree/v1.0.5), as a whole is licensed under AGPL-3.0-only ([LICENSE](LICENSE)). This file lists its third-party code and assets, with upstream sources and licenses. License texts are in [licenses/](licenses/).
 
 ## Third-party source code
 
-Code from the following projects has been modified for Framelift since November 23, 2026. Release source archives list dependency revisions in `SOURCE_REVISIONS.txt`.
+Code from the following projects has been modified for Framelift since November 23, 2026. The pinned revisions are in `scripts/build_chiaki.sh`.
 
 | Component | Upstream | License |
 | --- | --- | --- |
@@ -12,9 +12,9 @@ Code from the following projects has been modified for Framelift since November 
 | PushFPS | [DosukaSOL/PushFPS](https://github.com/DosukaSOL/PushFPS) (modified from Veyra) | GPL-3.0-or-later. Copyright (C) 2026 DosukaSOL and the PushFPS contributors. |
 | P5M | [beecrepaldi-afk/P5M](https://github.com/beecrepaldi-afk/P5M) | AGPL-3.0. The chiaki-ng patches use AGPL-3.0-only with the OpenSSL exception. |
 
-## Controller pairing models
+## Models and images
 
-- **PS5 Controller** by Taohid Animation, [original model](https://sketchfab.com/3d-models/ps5-controller-b7bb9c5102a04cb0b1966c6d02bad7d6), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Framelift uses the [StonedModder adaptation](https://github.com/StonedModder/dualsense-controller/blob/f9ab38fb25d3ce5bce6f6404c5ab51f9a4ae1eac/controller/ATTRIBUTION.md), with monochrome materials.
+The 3D models `Gamepad.usdz` and `Console.usdz` in `Sources/Framelift/SlipstreamAssets/Models` were made for this project from parametric descriptions. Images and icons come from the project's own design file. The project's owner has confirmed the right to use the landscape photo `Images/coast.jpg`.
 
 ## Linked libraries
 

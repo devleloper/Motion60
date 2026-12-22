@@ -2,9 +2,9 @@
 
 Apple Silicon (M1 or newer). macOS 26 or later.
 
-1. Download `Motion60-<version>-macOS-arm64.zip`, unzip it, and move Motion60.app to Applications.
-2. Open Motion60. The app is signed ad hoc and not notarized, so macOS blocks the first launch: approve it under **System Settings › Privacy & Security › Open Anyway**.
-3. Turn on **Settings › System › Remote Play** on the PS5. Pair it with Motion60 on the same network.
+1. Download `Motion60-<version>-macOS-arm64.zip`, unzip it, and move `Motion60.app` to Applications. macOS shows it as Slipstream.
+2. Open it. The app is signed ad hoc and not notarized, so macOS blocks the first launch: approve it under **System Settings › Privacy & Security › Open Anyway**.
+3. Turn on **Settings › System › Remote Play** on the PS5. Slipstream then finds the console on the same network and guides you through pairing.
 
 ## Verify or build from source
 

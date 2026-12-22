@@ -23,7 +23,7 @@ struct AppVersion: Equatable {
     var build: String?
 
     /// Where README sends people for a new version.
-    static let releases = URL(string: "https://github.com/devleloper/Motion60/releases")!
+    static let releases = URL(string: "https://github.com/devleloper/Slipstream/releases")!
     static let current = AppVersion(info: Bundle.main.infoDictionary ?? [:])
 
     init(info: [String: Any]) {

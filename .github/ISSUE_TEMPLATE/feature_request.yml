@@ -1,11 +1,11 @@
 name: Feature request
-description: Request a change to Motion60.
+description: Request a change to Slipstream.
 labels: [enhancement]
 body:
   - type: textarea
     id: request
     attributes:
-      label: What should Motion60 do?
+      label: What should Slipstream do?
       description: Describe what you need and why.
     validations:
       required: true

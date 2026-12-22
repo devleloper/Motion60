@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
   - name: Report a vulnerability privately
-    url: https://github.com/devleloper/Motion60/security/advisories/new
+    url: https://github.com/devleloper/Slipstream/security/advisories/new
     about: Use GitHub private vulnerability reporting for security issues. Do not open a public issue.

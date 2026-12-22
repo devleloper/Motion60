@@ -1,7 +1,8 @@
-# Motion60 development
+# Contributing to Slipstream
 
-This branch is a local customization of Framelift. Upstream documentation is preserved in Git at v1.0.5.
-Please reproduce issues with the unmodified release before reporting them to upstream maintainers.
+Slipstream, called Motion60 up to 1.4.1, is a fork of [Framelift 1.0.5](https://github.com/talha90a1/framelift/tree/v1.0.5). The app file, the bundle identifier, the release tags and the data folders keep the name Motion60, and the Swift target and the executable keep the name Framelift: changing them would break updates.
+
+Report problems here, not to Framelift, unless they also happen in the unmodified release.
 
 ## Development setup
 
@@ -11,6 +12,7 @@ Build on an Apple Silicon Mac with Xcode and Homebrew. macOS 27 is recommended. 
 zsh scripts/install.sh --build-only  # build library dependencies and dist/Motion60.app
 zsh scripts/bundle_app.sh --debug    # rebuild with a debug binary
 zsh scripts/bundle_app.sh --install  # rebuild and install in ~/Applications
+zsh scripts/bundle_app.sh --name=Slipstream-Test  # build dist/Slipstream-Test.app beside the others
 ```
 
 The installer detects Xcode. If you need to specify a developer directory for direct Swift commands, use the path of the same Xcode installation.
@@ -28,22 +30,31 @@ Each folder in `Sources/` is a SwiftPM target. A target can only use the targets
 - `Presentation`: Metal presentation, frame generation, frame pacing, the stream window and the shaders. Uses RemotePlay.
 - `Controllers`: game controllers, DualSense feedback and Bluetooth pairing. Uses RemotePlay.
 - `Benchmarks`: the `--bench`, `--quality` and `--upscale` modes. Uses RemotePlay and Presentation.
-- `Framelift`: the app: windows, settings and the stream coordinator. Uses all of the above.
+- `Framelift`: the app: windows, settings and the stream coordinator. Uses all of the above. In `Slipstream/`, `Foundation` has the shared controls, colours and text formats, `Hardware` the 3D models, and `Screens` one folder for each screen.
 
 What one target uses from another is declared `package`, not `public`.
 
 ## Tests
 
 ```bash
-swift build
-swift test
+xcrun swift build
+xcrun swift test --no-parallel
+python3 scripts/test_portable.py
 ```
+
+`--no-parallel` matters: several tests measure time or use the GPU. Tests that need a PS5 or a recorded clip are skipped unless their `FRAMELIFT_*` variables are set.
+
+To look at the screens without a console, set `SLIP_SHOTS` to a folder and run a `Slip…Shots` suite. It saves the screens as PNG files, in both languages. `SLIP_SHOTS_LIGHT=1` draws the light appearance.
 
 The C and C++ core has extra test scripts in `Tests/`:
 
 - `Tests/core_smoke.sh`: builds the core from source and runs a smoke test.
 - `Tests/core_sanitize.sh asan|tsan`: runs the loopback session test and the inbox stress test under a sanitizer.
 - `Tests/core_fuzz.sh [seconds]`: libFuzzer target for the core. Needs Homebrew LLVM.
+
+## Texts
+
+The interface is written with `L("English text")`. Every text needs a line in both `Sources/Framelift/SlipstreamAssets/en.lproj/Localizable.strings` and `ru.lproj/Localizable.strings`. Status and error messages stay English in the code and in the logs and are translated where they are shown (`SlipMessages`).
 
 ## Shaders
 
@@ -57,13 +68,14 @@ Commit the `.metal` change and the regenerated `ShaderSources.swift` together. D
 
 ## CI and releases
 
-Open contribution pull requests against `dev`. Pull requests to `dev` and `main` build and run Swift tests on an Apple Silicon runner. Swift formatting is advisory. Docs-only pushes to `main` skip the build.
+Open pull requests against `main`. The `build` job in `.github/workflows/build.yml` runs for every pull request and every push to `main`. It builds the app, runs the Swift and C core tests, and keeps the app, its checksum and its debug symbols as an artifact for 14 days.
 
-To release, set the app version in `Resources/Info.plist`, date the matching section in `CHANGELOG.md`, and tag a commit on `main` as `vMAJOR.MINOR.PATCH`. GitHub Actions builds and tests the app, publishes its ZIP and corresponding source, and attests both downloads. Manual runs keep the build as an Actions artifact.
+To make a release:
 
-The source archive includes the pinned chiaki-ng and Sparkle sources and the upstream archives and formulae for the Homebrew libraries shipped in that release. `SOURCE_REVISIONS.txt` lists the versions. The normal build uses Homebrew binaries. To reproduce the dependency versions, use the included recipes and source archives.
-
-For GitHub maintainers, protect `main` with pull requests and the `build-and-test` check. Restrict force pushes and deletion. Enable private vulnerability reporting, Dependabot alerts and security updates, secret scanning and push protection, and immutable releases.
+1. Set the version and the build number in `Resources/Info.plist`, the only place the scripts read them from. Update the heading and the download name in `README.md` and date the section in `CHANGELOG.md`. A test compares them.
+2. Merge to `main` and wait for the `build` job.
+3. Tag the commit as `motion60-MAJOR.MINOR.PATCH`.
+4. Create the GitHub release by hand from the files in the job's artifact, with the text of `.github/RELEASE_NOTES.md` and the changelog section.
 
 ## Coding style
 
@@ -86,7 +98,7 @@ For GitHub maintainers, protect `main` with pull requests and the `build-and-tes
 - For a large change (a new feature, a new dependency, a change to the frame generation or pacing design), open an issue first so we can agree on the approach.
 - Keep pull requests small and focused on one change. Separate refactors from behavior changes.
 - Add or update tests in `Tests/FrameliftTests` for changes to logic such as pacing, settings, report building or parsing.
-- For performance changes, include before and after numbers. Turn on Settings › Debug › Debug logs, run the same scene for at least a minute with and without the change, and report the lag and timing lines from `events.log`. Name the Mac, the display and its refresh rate, and the network (Wi-Fi or Ethernet).
+- For performance changes, include before and after numbers. Turn on **Settings › Diagnostics › Debug log**, run the same scene for at least a minute with and without the change, and report the lag and timing lines from `events.log`. Name the Mac, the display and its refresh rate, and the network (Wi-Fi or Ethernet).
 - Describe how you tested: which tests you ran and whether you streamed from a real PS5.
 - Write commit messages in the imperative mood, with a short summary line.
 
@@ -96,4 +108,4 @@ Changes to chiaki-ng go in `scripts/patches/` as numbered patch files against th
 
 ## License of contributions
 
-Framelift is licensed under AGPL-3.0-only. By submitting a contribution, you agree that it is licensed under AGPL-3.0-only, or under the license in the SPDX header of the file you change if that file has a different one. You must have the right to submit the code. Do not submit code copied from projects with incompatible licenses.
+Slipstream is licensed under AGPL-3.0-only. By submitting a contribution, you agree that it is licensed under AGPL-3.0-only, or under the license in the SPDX header of the file you change if that file has a different one. You must have the right to submit the code. Do not submit code copied from projects with incompatible licenses.

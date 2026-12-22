@@ -2,11 +2,11 @@
 
 ## Supported versions
 
-Security fixes target the [latest Motion60 release](https://github.com/devleloper/Motion60/releases/latest).
+Security fixes target the [latest release](https://github.com/devleloper/Slipstream/releases/latest).
 
 ## Reporting a vulnerability
 
-Use GitHub private vulnerability reporting for Motion60: [report a vulnerability privately](https://github.com/devleloper/Motion60/security/advisories/new), or open the repository's **Security** tab and choose **Report a vulnerability**. Do not open a public issue. Include the affected version, steps to reproduce, and impact. Remove pairing keys, PINs, account IDs and tokens from attachments.
+Use GitHub private vulnerability reporting: [report a vulnerability privately](https://github.com/devleloper/Slipstream/security/advisories/new), or open the repository's **Security** tab and choose **Report a vulnerability**. Do not open a public issue. Include the affected version, steps to reproduce, and impact. Remove pairing keys, PINs, account IDs and tokens from attachments.
 
 ## Scope
 
@@ -15,7 +15,7 @@ In scope:
 - Handling of pairing data: the Remote Play registration key, the morning key and the PSN account ID, how they are stored on disk, and anything that could expose them.
 - The PlayStation sign-in flow in the app, including how the authorization code and token are handled.
 - Parsing of network data from the console or the local network: discovery replies, registration responses, and the Takion stream (video, audio, controller feedback, haptics), in chiaki-ng, in the patches in `scripts/patches/`, and in the core in `Sources/FrameliftCore/`.
-- Log redaction: any way for keys, credentials or personal data to reach the debug logs or the Export Logs zip.
+- Log redaction: any way for keys, credentials or personal data to reach the debug logs or the exported logs.
 - Memory safety bugs in the C and C++ code that a device on the local network could trigger.
 
 Out of scope:
