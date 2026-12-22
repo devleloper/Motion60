@@ -81,6 +81,10 @@ package final class InputManager: ObservableObject, @unchecked Sendable {
     /// What the settings screen's 3D controller shows. Written from the tick only while a view observes it.
     package let mirror = ControllerMirror()
 
+    /// The controller's commands for the app's own menus, on the input queue. None come while a stream has the
+    /// controller. Set it before `start`.
+    package var onPadCommand: (@Sendable (PadCommand) -> Void)?
+
     private let sinkLock = NSLock()
     private var _sink: ControllerSink?
     /// Input sampling and sending only; console feedback runs on ControllerFeedback's own queue.
@@ -101,6 +105,7 @@ package final class InputManager: ObservableObject, @unchecked Sendable {
     private var timing = InputTiming()
     /// Reset whenever the controller changes or input stops.
     private var snapshotBuilder = ControllerSnapshotBuilder()
+    private var navigator = PadNavigator()
     private var inputSettings: InputSettings
     private var ticksToBattery = 0
     private var battery: ControllerBattery?
@@ -383,7 +388,14 @@ package final class InputManager: ObservableObject, @unchecked Sendable {
         if mirror.isObserved, let controller, let pad = controller.extendedGamepad {
             mirror.publish(PadReading(pad), gyro: s.gyro, accel: s.accel, hasMotion: s.motionValid && controller.motion?.hasRotationRate == true)
         }
+        navigate(at: began)
         refreshBattery()
+    }
+
+    /// Only without a stream, so a press never does something in the game and in the app at once.
+    private func navigate(at now: Double) {
+        guard let onPadCommand, sink == nil, let pad = controller?.extendedGamepad else { return navigator.suspend() }
+        navigator.commands(from: PadReading(pad), now: now).forEach(onPadCommand)
     }
 
     // MARK: Feedback

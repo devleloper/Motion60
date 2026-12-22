@@ -37,6 +37,8 @@ struct MainView: View {
         .background { WindowDisplayReader(display: $windowDisplay) }
         .slipRootEnvironment()
         .onAppear {
+            PadFocus.shared.isInGame = { [model] in model.homeState.isInSession }
+            PadFocus.shared.switchScreen = { [navigation] in navigation.step($0) }
             model.showMainWindow = { [openWindow, navigation] screen, section in
                 openWindow(id: "main")
                 if let section { navigation.open(section) } else { navigation.screen = screen }

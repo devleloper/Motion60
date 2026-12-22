@@ -28,13 +28,33 @@ struct SlipButtonChrome<Content: View>: View {
     }
 }
 
-/// The 3 pt ice ring drawn around a focused control. Pair with `.focusEffectDisabled()`.
+/// The 3 pt ice ring drawn around the control the keyboard or a controller has selected. Pair with `.focusEffectDisabled()`.
+/// Around a blue or red button it stands 5 pt off, or it wouldn't show.
 struct SlipFocusRing<S: InsettableShape>: View {
     @Environment(\.isFocused) private var focused
+    @Environment(\.padRole) private var role
     let shape: S
+    /// The page's main button, where a controller starts.
+    var isPrimary = false
+    /// One step down (-1) or up (1), for a control that left and right change.
+    var adjust: ((Double) -> Void)? = nil
+    @State private var target = PadTarget()
 
     var body: some View {
-        if focused { shape.strokeBorder(Slip.Palette.ice, lineWidth: 3).accessibilityHidden(true) }
+        ZStack {
+            PadAnchor(target: target, role: isPrimary && role == .standard ? .primary : role, adjust: adjust)
+            if target.isFocused || (focused && !PadFocus.shared.isShown) { shape.strokeBorder(Slip.Palette.ice, lineWidth: 3) }
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// Esc and a controller's circle button do this where no visible button has them.
+    func slipEscape(_ action: @escaping () -> Void) -> some View {
+        background {
+            Button(L("Close"), action: action).keyboardShortcut(.cancelAction).opacity(0).focusable(false).accessibilityHidden(true)
+        }
     }
 }
 
@@ -69,7 +89,7 @@ private struct PlayButtonStyle: ButtonStyle {
                 .frame(minWidth: 210, minHeight: 54, maxHeight: 54)
                 .modifier(PlayFill(kind: kind, enabled: enabled, brightness: pressed ? -0.08 : hovering ? 0.07 : 0))
                 .overlay { if contrast == .increased { Capsule().strokeBorder(Slip.Palette.white, lineWidth: 2) } }
-                .overlay { SlipFocusRing(shape: Capsule()) }
+                .overlay { SlipFocusRing(shape: Capsule(), isPrimary: true).padding(-5) }
                 .contentShape(Capsule())
                 .shadow(color: enabled && kind.glows && !pressed ? Color(hex: 0x176DFF, opacity: 0.34) : .clear, radius: 12, y: 6)
                 .opacity(enabled ? 1 : Slip.disabledOpacity)
@@ -121,6 +141,7 @@ private struct SlipActionBody: View {
     let label: ButtonStyleConfiguration.Label
     let tint: Color
     var brightness: Double = 0
+    var isPrimary = false
     let minWidth: CGFloat
     let height: CGFloat
 
@@ -133,7 +154,7 @@ private struct SlipActionBody: View {
             .frame(minWidth: minWidth, minHeight: height, maxHeight: height)
             .modifier(SlipActionFill(tint: tint, enabled: enabled, brightness: brightness))
             .overlay { if contrast == .increased { shape.strokeBorder(Slip.Palette.border, lineWidth: 2) } }
-            .overlay { SlipFocusRing(shape: shape) }
+            .overlay { SlipFocusRing(shape: shape, isPrimary: isPrimary).padding(-5) }
             .contentShape(shape)
             .opacity(enabled ? 1 : Slip.disabledOpacity)
     }
@@ -161,7 +182,7 @@ struct SlipPrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         SlipButtonChrome(pressed: configuration.isPressed) { hovering, pressed in
             SlipActionBody(label: configuration.label, tint: Slip.Palette.sapphire, brightness: pressed ? -0.08 : hovering ? 0.06 : 0,
-                           minWidth: minWidth, height: height)
+                           isPrimary: true, minWidth: minWidth, height: height)
         }
     }
 }

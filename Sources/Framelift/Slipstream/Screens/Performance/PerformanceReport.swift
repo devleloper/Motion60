@@ -70,7 +70,7 @@ struct PerformanceReport: View {
             .focusEffectDisabled().padding(.top, 26)
         }
         .padding(28).frame(width: 580).slipSheetGlass()
-        .onExitCommand(perform: close)
+        .slipEscape(close)
     }
 }
 

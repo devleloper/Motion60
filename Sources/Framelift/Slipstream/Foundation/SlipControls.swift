@@ -206,7 +206,7 @@ private struct SlipSliderTrack: View {
                     .overlay { if contrast == .increased { Capsule().strokeBorder(Slip.Palette.sub, lineWidth: 1) } }
                 Capsule().fill(Slip.Palette.active).frame(width: start + Self.knob / 2, height: 6)
                 SlipGlassKnob(held: held)
-                    .overlay { SlipFocusRing(shape: Capsule()).padding(-5) }
+                    .overlay { SlipFocusRing(shape: Capsule(), adjust: move).padding(-5) }
                     .offset(x: start)
             }
             .frame(maxHeight: .infinity)
@@ -439,6 +439,7 @@ struct SlipHelpAnchors: PreferenceKey {
 /// The "i" button and its popover.
 struct SlipHelpButton: View {
     @Environment(\.slipHelpInPlace) private var inPlace
+    @Environment(\.padRole) private var padRole
     let help: SlipHelp
     @State private var popover = false
     private var shown: Bool { inPlace.map { $0.wrappedValue == help } ?? popover }
@@ -451,6 +452,7 @@ struct SlipHelpButton: View {
         }
         .buttonStyle(SlipPlainButtonStyle(radius: 14))
         .focusEffectDisabled()
+        .environment(\.padRole, shown ? .standard : padRole)
         .help(L("About “%@”", help.title))
         .accessibilityLabel(L("About “%@”", help.title))
         .anchorPreference(key: SlipHelpAnchors.self, value: .center) { [help.title: $0] }

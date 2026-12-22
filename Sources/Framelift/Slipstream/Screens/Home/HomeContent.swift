@@ -92,7 +92,7 @@ private struct HomePrimaryButton: View {
         if state.action == .none {
             PlayButton(kind: state.button, title: state.buttonTitle) {}
                 .disabled(state == .stopping)
-                .allowsHitTesting(false).focusable(false)
+                .allowsHitTesting(false).focusable(false).environment(\.padRole, nil)
                 .accessibilityRemoveTraits(.isButton).accessibilityAddTraits(.updatesFrequently)
         } else {
             PlayButton(kind: state.button, title: state.buttonTitle) { action(state.action) }

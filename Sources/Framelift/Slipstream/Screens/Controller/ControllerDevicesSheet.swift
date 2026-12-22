@@ -99,6 +99,7 @@ struct ControllerDevicesContent: View {
         }
         .padding(24)
         .slipSheetGlass()
+        .slipEscape { if !busy { done() } }
     }
 
     private func row(_ device: PairedDualSense) -> some View {

@@ -52,7 +52,6 @@ struct OptimizeContent: View {
             if isIntro, let setupStep { SlipProgressDots(index: setupStep.current - 1, count: setupStep.count).padding(.top, 37) }
         }
         .overlay(alignment: .topLeading) { if isIntro { back } }
-        .background { if phase == .recommendation || phase == .applied { escape } }
         .onChange(of: title) { AccessibilityNotification.Announcement(title).post() }
     }
 
@@ -169,10 +168,7 @@ struct OptimizeContent: View {
             }
         }
         .buttonStyle(SlipPrimaryButtonStyle(minWidth: 226)).keyboardShortcut(.defaultAction).padding(.top, 176)
-    }
-
-    /// Esc leaves the result; the design has no close button there.
-    private var escape: some View {
-        Button(L("Close"), action: actions.close).keyboardShortcut(.cancelAction).opacity(0).focusable(false).accessibilityHidden(true)
+        // Esc leaves the result; the design has no close button there.
+        .slipEscape(actions.close)
     }
 }

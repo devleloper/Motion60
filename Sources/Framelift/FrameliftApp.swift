@@ -80,6 +80,7 @@ private struct MainWindowStyle: NSViewRepresentable {
             guard let window else { return }
             SlipWindowChrome.apply(to: window)
             window.title = AppIdentity.displayName
+            PadFocus.shared.root = window
             // In full screen the toolbar, which is there for the corners only, would cover the top of the page.
             observers = [(NSWindow.willEnterFullScreenNotification, false), (NSWindow.didExitFullScreenNotification, true)].map { name, shown in
                 NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak window] _ in

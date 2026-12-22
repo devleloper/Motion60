@@ -65,6 +65,17 @@ Choose a profile in **Graphics**. **Performance › Optimize for My Mac** measur
 | ⇧⌘M | Mute the sound |
 | ⌘1 – ⌘5, ⌘, | Switch screens, open Settings |
 
+## Controller in the app
+
+Outside a game, the controller also works the app itself. During a game every button goes to the PS5.
+
+| Button | Action |
+| --- | --- |
+| D-pad or left stick | Move the selection, change a slider |
+| ✕ | Select |
+| ○ | Back, close |
+| L1, R1 | Previous or next screen |
+
 ## Measurements
 
 The **Performance** screen shows what was measured during the session, never a target. **Report** has the last 60 seconds and saves them as CSV.
