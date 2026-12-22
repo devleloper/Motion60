@@ -2,13 +2,12 @@
 // Upscaler timing and pictures on a recorded stream (dev only). FRAMELIFT_CLIP + FRAMELIFT_UPSCALE_FRAME +
 // FRAMELIFT_OUT: GPU time of the sharp pass and MetalFX at 1440p and 4K, alone and while Apple ML
 // interpolates, and <out>/upscale-<method>-<height>.png.
-import CoreGraphics
 import CoreVideo
 import Foundation
-import ImageIO
 import Metal
 import Testing
-@testable import Framelift
+@testable import Presentation
+@testable import RemotePlay
 
 @Suite struct OfflineUpscaleHarness {
     // The decoded buffers are read-only while the benchmark runs.
@@ -17,55 +16,49 @@ import Testing
         let current: CVPixelBuffer
     }
 
-    @Test func compareUpscalers() throws {
+    @Test(.enabled(if: OfflineFrameGenHarness.hasClipAndOutput && ProcessInfo.processInfo.environment["FRAMELIFT_UPSCALE_FRAME"] != nil,
+                   "Needs FRAMELIFT_CLIP, FRAMELIFT_OUT and FRAMELIFT_UPSCALE_FRAME"))
+    func compareUpscalers() throws {
         let env = ProcessInfo.processInfo.environment
-        guard let clip = env["FRAMELIFT_CLIP"], let out = env["FRAMELIFT_OUT"],
-            let k = env["FRAMELIFT_UPSCALE_FRAME"].flatMap(Int.init)
-        else { return }
+        let clip = try #require(env["FRAMELIFT_CLIP"]), out = try #require(env["FRAMELIFT_OUT"])
+        let index = try #require(env["FRAMELIFT_UPSCALE_FRAME"].flatMap(Int.init))
         try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
-        let frames = try OfflineFrameGenHarness.decode(clip: clip, from: k, count: 2, w: 1920, h: 1080)
+        let frames = try OfflineFrameGenHarness.decode(clip: clip, from: index, count: 2, width: 1920, height: 1080)
         try #require(frames.count == 2)
         let pair = InputPair(previous: frames[0], current: frames[1])
-        let ctx = try RenderContext.shared()
-        let encoder = try PresentEncoder(context: ctx)
-        let interp = AppleLLFIInterpolator(keepWarm: false)
-        interp.prepare(width: 1920, height: 1080)
-        for _ in 0..<200 where !interp.isReady(for: pair.previous) { Thread.sleep(forTimeInterval: 0.05) }
-        try #require(interp.isReady(for: pair.previous))
+        let context = try RenderContext.shared()
+        let encoder = try PresentEncoder(context: context)
+        let interpolator = AppleLLFIInterpolator(keepWarm: false)
+        interpolator.prepare(width: 1920, height: 1080)
+        for _ in 0..<200 where !interpolator.isReady(for: pair.previous) { Thread.sleep(forTimeInterval: 0.05) }
+        try #require(interpolator.isReady(for: pair.previous))
 
-        for (w, h) in [(2560, 1440), (3840, 2160)] {
-            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
-            d.usage = [.renderTarget, .shaderRead]
-            d.storageMode = .shared
-            let target = try #require(ctx.device.makeTexture(descriptor: d))
+        for (width, height) in [(2560, 1440), (3840, 2160)] {
+            let target = try OfflineFrameGenHarness.presentTarget(width: width, height: height, context: context)
             for upscaler in [Upscaler.sharp, .metalFX] {
                 encoder.upscaler = upscaler
                 var method = UpscaleMethod.bilinear
                 func present() throws -> Double {
-                    let cb = try #require(ctx.queue.makeCommandBuffer())
-                    let done = try #require(encoder.encode(pair.previous, into: target, commandBuffer: cb, hud: nil))
-                    method = done.method
-                    cb.commit()
-                    cb.waitUntilCompleted()
-                    withExtendedLifetime(done.keep) {}
-                    return (cb.gpuEndTime - cb.gpuStartTime) * 1000
+                    let presented = try OfflineFrameGenHarness.present(pair.previous, into: target, encoder: encoder, context: context)
+                    method = presented.method
+                    return presented.gpuMs
                 }
                 for _ in 0..<5 { _ = try present() }
                 let alone = try (0..<60).map { _ in try present() }.sorted()
 
                 // Presents and interpolations at the same time, as in a stream.
-                let interpMs = Locked<[Double]>([])
+                let interpolationMs = Locked<[Double]>([])
                 let running = Locked(true)
                 let finished = DispatchSemaphore(value: 0)
                 let worker = Thread {
                     defer { finished.signal() }
                     while running.value {
-                        let sem = DispatchSemaphore(value: 0)
-                        interp.interpolate(previous: pair.previous, current: pair.current) { r in
-                            if r.error == nil { interpMs.update { $0.append(r.wallMs) } }
-                            sem.signal()
+                        let interpolated = DispatchSemaphore(value: 0)
+                        interpolator.interpolate(previous: pair.previous, current: pair.current) { result in
+                            if result.failure == nil { interpolationMs.update { $0.append(result.wallMs) } }
+                            interpolated.signal()
                         }
-                        sem.wait()
+                        interpolated.wait()
                         Thread.sleep(forTimeInterval: 0.02)
                     }
                 }
@@ -77,59 +70,44 @@ import Testing
                         finished.wait()
                     }
                     together = try (0..<60).map { _ in
-                        let t = try present()
+                        let gpuMs = try present()
                         Thread.sleep(forTimeInterval: 0.008)
-                        return t
+                        return gpuMs
                     }.sorted()
                 }
-                let im = interpMs.value.sorted()
+                let interpolations = interpolationMs.value.sorted()
                 print(
                     String(
                         format: "upscale %@ %dx%d (%@): GPU median %.2f ms, p95 %.2f ms; with Apple ML %.2f ms; Apple ML median %.1f ms (n=%d)",
-                        upscaler.rawValue, w, h, method.rawValue, alone[30], alone[57], together[30],
-                        im.isEmpty ? 0 : im[im.count / 2], im.count))
-                try Self.png(target, "\(out)/upscale-\(upscaler.rawValue)-\(h).png")
+                        upscaler.rawValue, width, height, method.rawValue, alone[30], alone[57], together[30],
+                        interpolations.isEmpty ? 0 : interpolations[interpolations.count / 2], interpolations.count))
+                try OfflineFrameGenHarness.png(target, "\(out)/upscale-\(upscaler.rawValue)-\(height).png")
             }
         }
         // Apple ML alone, for comparison.
-        var alone: [Double] = []
+        var appleMLAlone: [Double] = []
         for _ in 0..<40 {
-            let sem = DispatchSemaphore(value: 0)
-            interp.interpolate(previous: pair.previous, current: pair.current) { r in
-                if r.error == nil { alone.append(r.wallMs) }
-                sem.signal()
+            let interpolated = DispatchSemaphore(value: 0)
+            interpolator.interpolate(previous: pair.previous, current: pair.current) { result in
+                if result.failure == nil { appleMLAlone.append(result.wallMs) }
+                interpolated.signal()
             }
-            sem.wait()
+            interpolated.wait()
             Thread.sleep(forTimeInterval: 0.02)
         }
-        alone.sort()
-        print(String(format: "Apple ML alone: median %.1f ms (n=%d)", alone.isEmpty ? 0 : alone[alone.count / 2], alone.count))
+        appleMLAlone.sort()
+        print(String(format: "Apple ML alone: median %.1f ms (n=%d)",
+                     appleMLAlone.isEmpty ? 0 : appleMLAlone[appleMLAlone.count / 2], appleMLAlone.count))
     }
 
-    final class Locked<T>: @unchecked Sendable {
+    private final class Locked<Value>: @unchecked Sendable {
         private let lock = NSLock()
-        private var _value: T
-        init(_ v: T) { _value = v }
-        var value: T {
-            get { lock.withLock { _value } }
-            set { lock.withLock { _value = newValue } }
+        private var protected: Value
+        init(_ value: Value) { protected = value }
+        var value: Value {
+            get { lock.withLock { protected } }
+            set { lock.withLock { protected = newValue } }
         }
-        func update(_ f: (inout T) -> Void) { lock.withLock { f(&_value) } }
-    }
-
-    static func png(_ texture: MTLTexture, _ path: String) throws {
-        let (w, h) = (texture.width, texture.height)
-        var bytes = [UInt8](repeating: 0, count: w * h * 4)
-        texture.getBytes(&bytes, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
-        let provider = try #require(CGDataProvider(data: Data(bytes) as CFData))
-        let image = try #require(
-            CGImage(
-                width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
-                space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
-                provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
-        let dest = try #require(CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL, "public.png" as CFString, 1, nil))
-        CGImageDestinationAddImage(dest, image, nil)
-        #expect(CGImageDestinationFinalize(dest))
+        func update(_ change: (inout Value) -> Void) { lock.withLock { change(&protected) } }
     }
 }

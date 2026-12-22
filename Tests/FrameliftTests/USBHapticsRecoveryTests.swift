@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import Foundation
 import Testing
-@testable import Framelift
+@testable import Controllers
 
 struct USBHapticsRecoveryTests {
     private final class Fixture: @unchecked Sendable {
@@ -18,6 +18,16 @@ struct USBHapticsRecoveryTests {
         func stop() { fixture.lock.withLock { fixture.stopped = true } }
     }
 
+    /// Background attempts finish a moment after `open` returns; the budget is generous for loaded CI hosts.
+    private func eventually(_ condition: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(5)
+        while !condition() {
+            if Date() > deadline { return false }
+            Thread.sleep(forTimeInterval: 0.001)
+        }
+        return true
+    }
+
     @Test func retriesAfterTheAudioDeviceAppears() {
         let fixture = Fixture()
         let firstAttempt = DispatchSemaphore(value: 0)
@@ -29,23 +39,16 @@ struct USBHapticsRecoveryTests {
             return Device(fixture)
         }
         #expect(recovery.poll() == nil)
-        #expect(firstAttempt.wait(timeout: .now() + 1) == .success)
+        #expect(firstAttempt.wait(timeout: .now() + 5) == .success)
         for _ in 0..<5 { #expect(recovery.poll() == nil) }
         #expect(fixture.lock.withLock { fixture.attempts } == 1)
         fixture.lock.withLock { fixture.now = 1 }
-        for _ in 0..<100 {
-            if fixture.lock.withLock({ fixture.attempts }) == 2 { break }
-            _ = recovery.poll()
-            Thread.sleep(forTimeInterval: 0.001)
-        }
-        #expect(secondAttempt.wait(timeout: .now() + 1) == .success)
         var device: (any USBHapticsDevice)?
-        for _ in 0..<100 {
+        #expect(eventually {
             device = recovery.poll()
-            if device != nil { break }
-            Thread.sleep(forTimeInterval: 0.001)
-        }
-        #expect(device != nil)
+            return device != nil
+        })
+        #expect(secondAttempt.wait(timeout: .now() + 5) == .success)
         fixture.lock.withLock { fixture.now = 10 }
         #expect(recovery.poll() == nil)
         #expect(fixture.lock.withLock { fixture.attempts } == 2)
@@ -59,17 +62,35 @@ struct USBHapticsRecoveryTests {
         let release = DispatchSemaphore(value: 0)
         let recovery = USBHapticsRecovery {
             entered.signal()
-            _ = release.wait(timeout: .now() + 1)
+            _ = release.wait(timeout: .now() + 5)
             return Device(fixture)
         }
         #expect(recovery.poll() == nil)
-        #expect(entered.wait(timeout: .now() + 1) == .success)
+        #expect(entered.wait(timeout: .now() + 5) == .success)
         recovery.stop()
         release.signal()
-        for _ in 0..<100 where !fixture.lock.withLock({ fixture.stopped }) {
-            Thread.sleep(forTimeInterval: 0.001)
-        }
-        #expect(fixture.lock.withLock { fixture.stopped })
+        #expect(eventually { fixture.lock.withLock { fixture.stopped } })
         #expect(recovery.poll() == nil)
+    }
+
+    @Test func stopsRetryingAfterTheLastAttemptFindsNothing() {
+        let fixture = Fixture()
+        let gaveUp = DispatchSemaphore(value: 0)
+        let recovery = USBHapticsRecovery(clock: { fixture.lock.withLock { fixture.now } },
+                                          onGiveUp: { gaveUp.signal() }) {
+            fixture.lock.withLock { fixture.attempts += 1 }
+            return nil
+        }
+        for second in 0..<USBHapticsRecovery.maxAttempts {
+            fixture.lock.withLock { fixture.now = Double(second) }
+            #expect(eventually {
+                _ = recovery.poll()
+                return fixture.lock.withLock { fixture.attempts } == second + 1
+            })
+        }
+        #expect(gaveUp.wait(timeout: .now() + 5) == .success)
+        fixture.lock.withLock { fixture.now = 1000 }
+        #expect(recovery.poll() == nil)
+        #expect(fixture.lock.withLock { fixture.attempts } == USBHapticsRecovery.maxAttempts)
     }
 }

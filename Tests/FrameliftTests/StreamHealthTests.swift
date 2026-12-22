@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import Testing
 @testable import Framelift
+@testable import RemotePlay
 
 struct StreamHealthTests {
     @Test func reconnectsAfterMediaStopsEvenIfTheCoreStillSaysConnected() {

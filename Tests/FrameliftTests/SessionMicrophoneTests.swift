@@ -2,7 +2,7 @@
 import AVFoundation
 import Testing
 
-@testable import Framelift
+@testable import RemotePlay
 
 struct SessionMicrophoneTests {
     @Test(arguments: [44_100.0, 48_000.0], [0.1, 0.4])
@@ -19,6 +19,7 @@ struct SessionMicrophoneTests {
         let expected = Int(duration * 1000)
         #expect((expected - 1...expected).contains(packets))
     }
+
     @Test func downmixesAndResamplesMicIntoTenMillisecondStereoPackets() throws {
         let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
         let converter = try #require(MicrophonePCMConverter(input: format))

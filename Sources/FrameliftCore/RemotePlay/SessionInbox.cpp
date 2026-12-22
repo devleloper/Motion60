@@ -32,7 +32,14 @@ SessionInbox::Token SessionInbox::begin(HostTime origin){
 }
 void SessionInbox::invalidate(){auto& s=*shared_;std::lock_guard l(s.mutex);s.accepting=false;if(s.state!=SessionState::Idle)s.state=SessionState::Stopping;s.video.close();s.audio.close();}
 void SessionInbox::finishStop(){auto& s=*shared_;std::lock_guard l(s.mutex);if(s.accepting)throw std::logic_error("Invalidate before join/finishStop");s.state=SessionState::Idle;}
-std::optional<QueuedVideo> SessionInbox::tryVideo(HostTime now){auto& s=*shared_;std::lock_guard l(s.mutex);if(!s.accepting)return {};return s.video.tryPop(now);}
+std::optional<QueuedVideo> SessionInbox::tryVideo(HostTime now){
+    auto& s=*shared_;std::optional<QueuedVideo> unit;bool expired=false;
+    {std::lock_guard l(s.mutex);if(!s.accepting)return {};
+    const auto dropped=s.video.stats().dropped;unit=s.video.tryPop(now);expired=s.video.stats().dropped!=dropped;}
+    // An expired queue arms an IDR request, and no push may follow soon to wake the owner for it.
+    if(expired)s.wake();
+    return unit;
+}
 std::optional<PcmBlock> SessionInbox::tryAudio(){auto& s=*shared_;std::lock_guard l(s.mutex);if(!s.accepting)return {};return s.audio.tryPop();}
 bool SessionInbox::takeIdrRequest(HostTime now){auto& s=*shared_;std::lock_guard l(s.mutex);return s.accepting&&s.video.takeIdrRequest(now);}
 void SessionInbox::decodeFailed(Generation g){auto& s=*shared_;std::lock_guard l(s.mutex);if(s.accepting&&s.generation==g)s.video.requireKeyframe();}

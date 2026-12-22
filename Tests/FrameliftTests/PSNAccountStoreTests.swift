@@ -1,12 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import Foundation
 import Testing
-@testable import Framelift
+@testable import RemotePlay
 
 @MainActor struct PSNAccountStoreTests {
+    private enum StorageError: Error { case unavailable }
+
     private var expired: PSNAuthorization {
         PSNAuthorization(accessToken: "fixture-old", refreshToken: "fixture-refresh",
                          expiresAt: Date(timeIntervalSinceNow: -1), accountIDBase64: "AAAAAAAAAAA=", onlineID: nil)
+    }
+
+    /// What a successful token refresh returns: a new access token valid for an hour.
+    nonisolated private static func renewed(_ previous: PSNAuthorization) -> PSNAuthorization {
+        var next = previous
+        next.accessToken = "fixture-new"
+        next.expiresAt = Date(timeIntervalSinceNow: 3600)
+        return next
     }
 
     @Test func pairingSignInIsSavedAndReusedAfterRelaunch() async throws {
@@ -31,9 +41,8 @@ import Testing
     }
 
     @Test func failedSignInSaveDoesNotClaimToBeSignedIn() throws {
-        enum FixtureError: Error { case unavailable }
-        let store = PSNAccountStore(authorization: nil, save: { _ in throw FixtureError.unavailable }, clear: {})
-        #expect(throws: FixtureError.unavailable) {
+        let store = PSNAccountStore(authorization: nil, save: { _ in throw StorageError.unavailable }, clear: {})
+        #expect(throws: StorageError.unavailable) {
             try store.accept(PSNSignIn.Account(accountIDBase64: expired.accountIDBase64,
                                              onlineID: nil, authorization: expired))
         }
@@ -45,11 +54,9 @@ import Testing
         var saves = 0
         let store = PSNAccountStore(authorization: expired, save: { _ in saves += 1 }, clear: {}) { previous in
             await calls.record()
+            // Keeps the refresh in flight while the other requests arrive.
             try await Task.sleep(for: .milliseconds(30))
-            var next = previous
-            next.accessToken = "fixture-new"
-            next.expiresAt = Date(timeIntervalSinceNow: 3600)
-            return next
+            return Self.renewed(previous)
         }
         let tokens = try await withThrowingTaskGroup(of: String.self) { group in
             for _ in 0..<8 { group.addTask { try await store.accessToken() } }
@@ -63,19 +70,15 @@ import Testing
     }
 
     @Test func storageFailureDoesNotReuseARotatedRefreshToken() async throws {
-        enum FixtureError: Error { case unavailable }
         let calls = RefreshCalls()
-        let store = PSNAccountStore(authorization: expired, save: { _ in throw FixtureError.unavailable }, clear: {}) { previous in
+        let store = PSNAccountStore(authorization: expired, save: { _ in throw StorageError.unavailable }, clear: {}) { previous in
             await calls.record()
-            var next = previous
-            next.accessToken = "fixture-new"
-            next.expiresAt = Date(timeIntervalSinceNow: 3600)
-            return next
+            return Self.renewed(previous)
         }
         do {
             _ = try await store.accessToken()
             Issue.record("A credential write failure was ignored")
-        } catch FixtureError.unavailable {}
+        } catch StorageError.unavailable {}
         #expect(try await store.accessToken() == "fixture-new")
         #expect(await calls.count == 1)
     }
@@ -83,16 +86,20 @@ import Testing
     @Test func signOutRejectsALateRefreshResponse() async throws {
         let calls = RefreshCalls()
         var saves = 0
+        let (refreshStarted, startRefresh) = AsyncStream<Void>.makeStream()
         let store = PSNAccountStore(authorization: expired, save: { _ in saves += 1 }, clear: {}) { previous in
             await calls.record()
+            startRefresh.yield()
             try? await Task.sleep(for: .seconds(10))
             return previous
         }
-        let request = Task { try await store.accessToken() }
-        for _ in 0..<100 {
-            if await calls.count > 0 { break }
-            try await Task.sleep(for: .milliseconds(1))
+        // Finishing the stream when the request ends turns "refresh never started" into a failure, not a hang.
+        let request = Task {
+            defer { startRefresh.finish() }
+            return try await store.accessToken()
         }
+        var started = refreshStarted.makeAsyncIterator()
+        try #require(await started.next() != nil)
         #expect(await calls.count == 1)
         try store.signOut()
         do {
@@ -100,6 +107,24 @@ import Testing
             Issue.record("A signed-out refresh returned a token")
         } catch is CancellationError {}
         #expect(!store.signedIn && saves == 0)
+    }
+
+    /// URLSession reports a cancelled request as an error of its own, which the screens would show.
+    @Test func signingOutTurnsTheRequestsErrorIntoACancellation() async throws {
+        let (refreshStarted, startRefresh) = AsyncStream<Void>.makeStream()
+        let store = PSNAccountStore(authorization: expired, save: { _ in }, clear: {}) { _ in
+            startRefresh.yield()
+            try? await Task.sleep(for: .seconds(10))
+            throw URLError(.cancelled)
+        }
+        let request = Task {
+            defer { startRefresh.finish() }
+            return try await store.accessToken()
+        }
+        var started = refreshStarted.makeAsyncIterator()
+        try #require(await started.next() != nil)
+        try store.signOut()
+        await #expect(throws: CancellationError.self) { try await request.value }
     }
 }
 

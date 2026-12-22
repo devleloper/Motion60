@@ -4,7 +4,7 @@
 #include "MicrophoneSender.h"
 #include <chiaki/session.h>
 #if !defined(CHIAKI_VEYRA_VIDEO_METADATA_API) || CHIAKI_VEYRA_VIDEO_METADATA_API != 1
-#error The reviewed Chiaki video metadata patch is required
+#error Veyra Chiaki patch 0002 (video metadata) is required: rebuild the dist with scripts/build_chiaki.sh
 #endif
 #if !defined(CHIAKI_VEYRA_TAKION_V20_API) || CHIAKI_VEYRA_TAKION_V20_API != 1
 #error Chiaki patch 0111 (Takion v20) is required: rebuild the dist with scripts/build_chiaki.sh
@@ -26,7 +26,6 @@
 #include <thread>
 #include <vector>
 #include <cstdio>
-#include <cstdlib>
 namespace framelift::remoteplay {
 static_assert(CHIAKI_PSN_ACCOUNT_ID_SIZE == 8);
 static_assert(CHIAKI_SESSION_AUTH_SIZE == 16);
@@ -134,7 +133,6 @@ struct ChiakiBackend::Impl {
             int target=-1;
             if(std::sscanf(message,"StreamConnection received connection quality: target_bitrate=%d,",&target)==1&&target>=0){self.serverTargetBitrate=target;++self.qualityReports;}
         }
-        // Raw upstream log strings/hexdumps may contain keys. Do not forward them.
         if(level==CHIAKI_LOG_ERROR)++self.errors;
         if(level==CHIAKI_LOG_WARNING)++self.warnings;
         if(level==CHIAKI_LOG_INFO)++self.infos;
@@ -149,7 +147,6 @@ struct ChiakiBackend::Impl {
             else if(text.starts_with("Detected missing or corrupt frame"))++self.corruptFrameReports;
         }
         forwardChiakiLog(static_cast<int>(level),message); // forwarder redacts
-        // Classify in memory; no upstream strings or hexdumps leave this callback.
         if(message&&(level==CHIAKI_LOG_ERROR||level==CHIAKI_LOG_WARNING)){
             const std::string_view text=message;
             if(text.find("Takion")!=text.npos||text.find("timeout")!=text.npos)++self.transportErrors;
@@ -189,7 +186,6 @@ struct ChiakiBackend::Impl {
         case CHIAKI_EVENT_RUMBLE:case CHIAKI_EVENT_TRIGGER_EFFECTS:case CHIAKI_EVENT_MOTION_RESET:
         case CHIAKI_EVENT_HAPTIC_INTENSITY:case CHIAKI_EVENT_TRIGGER_INTENSITY:self.token.wake();break;
         default:break;
-
         }
     }
     static void hapticsCallback(uint8_t* data,size_t size,void* user)noexcept{

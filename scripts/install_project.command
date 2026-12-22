@@ -22,7 +22,8 @@ if [[ "${1:-}" != --copy-only ]]; then
     exit 1
   }
 fi
-[[ -s "$source_dir/Package.swift" && -s "$source_dir/scripts/install.sh" && -s "$source_dir/Sources/Framelift/App/MotionProfile.swift" ]] || {
+[[ -s "$source_dir/Package.swift" && -s "$source_dir/scripts/install.sh" && -s "$source_dir/Resources/Info.plist" \
+  && -s "$source_dir/Sources/Framelift/FrameliftApp.swift" ]] || {
   print -u2 -- "Motion60 project not found. Unzip the whole archive and keep Install.command next to the Development folder."
   exit 1
 }
@@ -32,7 +33,8 @@ destination="$parent/Framelift"
 if [[ "${source_dir:A}" != "${destination:A}" ]]; then
   if ! mkdir "$destination" 2>/dev/null; then
     [[ -e "$destination" || -L "$destination" ]] || { print -u2 -- "Could not create $destination"; exit 1; }
-    destination="$(mktemp -d "$parent/Motion60-1.4.1.XXXXXX")"
+    version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$source_dir/Resources/Info.plist")"
+    destination="$(mktemp -d "$parent/Motion60-$version.XXXXXX")"
     print -r -- "The Framelift folder already exists. Saving the project to a separate folder."
   fi
   # Existing directories are never merged or removed. Only project sources are in the ZIP.

@@ -1,0 +1,4 @@
+"NSAppleEventsUsageDescription" = "Slipstream reads the address of the current browser tab to finish PlayStation sign-in automatically.";
+"NSBluetoothAlwaysUsageDescription" = "Bluetooth is used to find and connect a DualSense controller.";
+"NSLocalNetworkUsageDescription" = "Slipstream finds your PS5 on the local network and receives its game stream over Remote Play.";
+"NSMicrophoneUsageDescription" = "When the microphone is on in Slipstream, its audio is sent to PS5 voice chat.";

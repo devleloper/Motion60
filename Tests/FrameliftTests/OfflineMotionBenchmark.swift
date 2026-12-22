@@ -9,35 +9,38 @@ import Metal
 import MotionBenchmarkSupport
 import QuartzCore
 import Testing
-@testable import Framelift
+@testable import Presentation
 
 @Suite(.serialized) struct OfflineMotionBenchmark {
     @Test func metalMatchesUpstreamCPUReference() throws {
         guard MTLCreateSystemDefaultDevice() != nil else { return }
-        let w = 320, h = 192, gpu = try MotionGPU(), state = try #require(fmotion_create())
+        let width = 320, height = 192, gpu = try MotionGPU(), state = try #require(fmotion_create())
         defer { fmotion_destroy(state) }
-        var a = [UInt8](repeating: 255, count: w * h * 4), b = a
-        for y in 0..<h {
-            for x in 0..<w {
-                let p = (y * w + x) * 4
-                for c in 0..<3 {
-                    a[p + c] = UInt8((x * 3 + y * 5 + c * 17) % 220)
-                    b[p + c] = UInt8((max(0, x - 8) * 3 + y * 5 + c * 17) % 220)
+        var previous = [UInt8](repeating: 255, count: width * height * 4), current = previous
+        for y in 0..<height {
+            for x in 0..<width {
+                let pixel = (y * width + x) * 4
+                for channel in 0..<3 {
+                    previous[pixel + channel] = UInt8((x * 3 + y * 5 + channel * 17) % 220)
+                    current[pixel + channel] = UInt8((max(0, x - 8) * 3 + y * 5 + channel * 17) % 220)
                 }
             }
         }
-        let fields = fmotion_estimate(state, &a, &b, Int32(w), Int32(h), 0)
-        let output = try gpu.render(a: Data(a), b: Data(b), fields: fields, width: w, height: h).0
-        var reference = [UInt8](repeating: 0, count: w * h * 4)
-        #expect(fmotion_reference(state, &a, &b, &reference, Int32(w), Int32(h)) == 1)
+        let fields = fmotion_estimate(state, &previous, &current, Int32(width), Int32(height), 0)
+        let output = try gpu.render(previous: Data(previous), current: Data(current), fields: fields, width: width, height: height).frame
+        var reference = [UInt8](repeating: 0, count: width * height * 4)
+        #expect(fmotion_reference(state, &previous, &current, &reference, Int32(width), Int32(height)) == 1)
         let actual = try bgra(output, context: CIContext())
-        let quality = actual.withUnsafeBytes { fmotion_quality($0.bindMemory(to: UInt8.self).baseAddress!, &reference, Int32(w), Int32(h)) }
+        let quality = lumaQuality(actual, Data(reference), width: width, height: height)
         #expect(quality.psnr > 44, "GPU/reference luma PSNR \(quality.psnr)")
         #expect(quality.ssim > 0.99)
     }
-    @Test func compareRecordedFrames() async throws {
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["FRAMELIFT_MOTION_OUT"] != nil
+                   && ProcessInfo.processInfo.environment["FRAMELIFT_MOTION_CLIPS"] != nil,
+                   "Needs recordings in FRAMELIFT_MOTION_CLIPS and an output folder in FRAMELIFT_MOTION_OUT"))
+    func compareRecordedFrames() async throws {
         let env = ProcessInfo.processInfo.environment
-        guard let output = env["FRAMELIFT_MOTION_OUT"], let clips = env["FRAMELIFT_MOTION_CLIPS"] else { return }
+        let output = try #require(env["FRAMELIFT_MOTION_OUT"]), clips = try #require(env["FRAMELIFT_MOTION_CLIPS"])
         try FileManager.default.createDirectory(atPath: output, withIntermediateDirectories: true)
         let context = CIContext(options: [.cacheIntermediates: false])
         let gpu = try MotionGPU()
@@ -46,7 +49,7 @@ import Testing
         for (clipID, clip) in clips.components(separatedBy: "|").enumerated() {
             let starts = (env["FRAMELIFT_MOTION_STARTS"] ?? "").split(separator: ",").compactMap { Int($0) }
             let first = clipID < starts.count ? starts[clipID] : 60
-            let frames = try OfflineFrameGenHarness.decode(clip: clip, from: first, count: 40, w: 1920, h: 1080)
+            let frames = try OfflineFrameGenHarness.decode(clip: clip, from: first, count: 40, width: 1920, height: 1080)
             try #require(frames.count >= 20)
             let count = min(36, frames.count - 2)
             let rgb = try frames.map { try bgra($0, context: context) }
@@ -70,36 +73,28 @@ import Testing
                             let generated = await withCheckedContinuation { continuation in
                                 apple.interpolate(previous: frames[i], current: frames[next]) { continuation.resume(returning: $0) }
                             }
-                            result = try #require(generated.frames.first, "Apple interpolation failed: \(generated.error ?? "unknown")")
+                            result = try #require(generated.frame, "Apple interpolation failed: \(generated.failure?.description ?? "unknown")")
                         } else {
                             // Include NV12→BGRA conversion in the CPU path's end-to-end cost.
-                            let a = try bgra(frames[i], context: context), b = try bgra(frames[next], context: context)
-                            let fields = a.withUnsafeBytes { pa in
-                                b.withUnsafeBytes { pb in
+                            let previous = try bgra(frames[i], context: context), current = try bgra(frames[next], context: context)
+                            let fields = previous.withUnsafeBytes { previousBytes in
+                                current.withUnsafeBytes { currentBytes in
                                     fmotion_estimate(
-                                        state, pa.bindMemory(to: UInt8.self).baseAddress!, pb.bindMemory(to: UInt8.self).baseAddress!, 1920, 1080,
+                                        state, previousBytes.bindMemory(to: UInt8.self).baseAddress!,
+                                        currentBytes.bindMemory(to: UInt8.self).baseAddress!, 1920, 1080,
                                         method == "cpu-fast" ? 1 : 0)
                                 }
                             }
                             try #require(fields.columns > 0)
                             pyramidMs = fields.pyramidMs; motionMs = fields.estimateMs; cut = fields.sceneCut != 0
-                            let rendered = try gpu.render(a: a, b: b, fields: fields, width: 1920, height: 1080)
-                            result = rendered.0; gpuMs = rendered.1
+                            let rendered = try gpu.render(previous: previous, current: current, fields: fields, width: 1920, height: 1080)
+                            result = rendered.frame; gpuMs = rendered.gpuMs
                         }
                         let wall = (CACurrentMediaTime() - start) * 1000, cpu = (cpuTime() - cpuStart) * 1000
                         var quality = FMotionQuality()
-                        let sourceQuality = rgb[i].withUnsafeBytes { a in
-                            rgb[next].withUnsafeBytes { b in
-                                fmotion_quality(a.bindMemory(to: UInt8.self).baseAddress!, b.bindMemory(to: UInt8.self).baseAddress!, 1920, 1080)
-                            }
-                        }
+                        let sourceQuality = lumaQuality(rgb[i], rgb[next], width: 1920, height: 1080)
                         if kind == "heldout" {
-                            let actual = try bgra(result, context: context)
-                            quality = actual.withUnsafeBytes { a in
-                                rgb[i + 1].withUnsafeBytes { b in
-                                    fmotion_quality(a.bindMemory(to: UInt8.self).baseAddress!, b.bindMemory(to: UInt8.self).baseAddress!, 1920, 1080)
-                                }
-                            }
+                            quality = try lumaQuality(bgra(result, context: context), rgb[i + 1], width: 1920, height: 1080)
                             if i == 6 || i == 18 {
                                 try OfflineFrameGenHarness.png(result, "\(output)/\(clipID)-\(i)-\(method).png")
                                 if method == "apple" {
@@ -124,20 +119,31 @@ import Testing
     }
 
     private func cpuTime() -> Double {
-        var r = rusage(); getrusage(RUSAGE_SELF, &r)
-        return Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6
+        var usage = rusage(); getrusage(RUSAGE_SELF, &usage)
+        return Double(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) + Double(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1e6
+    }
+
+    /// Luma PSNR, SSIM and worst-tile error of `actual` against `expected`, both BGRA.
+    private func lumaQuality(_ actual: Data, _ expected: Data, width: Int, height: Int) -> FMotionQuality {
+        actual.withUnsafeBytes { actualBytes in
+            expected.withUnsafeBytes { expectedBytes in
+                fmotion_quality(
+                    actualBytes.bindMemory(to: UInt8.self).baseAddress!, expectedBytes.bindMemory(to: UInt8.self).baseAddress!,
+                    Int32(width), Int32(height))
+            }
+        }
     }
 
     private func bgra(_ frame: CVPixelBuffer, context: CIContext) throws -> Data {
-        let w = CVPixelBufferGetWidth(frame), h = CVPixelBufferGetHeight(frame)
-        var data = Data(count: w * h * 4)
+        let width = CVPixelBufferGetWidth(frame), height = CVPixelBufferGetHeight(frame)
+        var data = Data(count: width * height * 4)
         data.withUnsafeMutableBytes { pixels in
             let options: [CIImageOption: Any] =
                 CVPixelBufferGetPixelFormatType(frame) == kCVPixelFormatType_32BGRA
                 ? [.colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!] : [:]
             context.render(
-                CIImage(cvPixelBuffer: frame, options: options), toBitmap: pixels.baseAddress!, rowBytes: w * 4,
-                bounds: CGRect(x: 0, y: 0, width: w, height: h), format: .BGRA8,
+                CIImage(cvPixelBuffer: frame, options: options), toBitmap: pixels.baseAddress!, rowBytes: width * 4,
+                bounds: CGRect(x: 0, y: 0, width: width, height: height), format: .BGRA8,
                 colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
         }
         return data
@@ -152,35 +158,37 @@ private final class MotionGPU {
         let library = try device.makeLibrary(source: Self.shader, options: nil)
         pipeline = try device.makeComputePipelineState(function: #require(library.makeFunction(name: "push_interpolate")))
     }
-    func render(a: Data, b: Data, fields: FMotionResult, width: Int, height: Int) throws -> (CVPixelBuffer, Double) {
-        func texture(_ w: Int, _ h: Int, _ format: MTLPixelFormat, _ bytes: UnsafeRawPointer, _ row: Int) throws -> MTLTexture {
-            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: w, height: h, mipmapped: false)
-            d.storageMode = .shared; d.usage = [.shaderRead]
-            let t = try #require(device.makeTexture(descriptor: d))
-            t.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: bytes, bytesPerRow: row)
-            return t
+    func render(previous: Data, current: Data, fields: FMotionResult, width: Int, height: Int) throws -> (frame: CVPixelBuffer, gpuMs: Double) {
+        func texture(_ width: Int, _ height: Int, _ format: MTLPixelFormat, _ bytes: UnsafeRawPointer, _ rowBytes: Int) throws -> MTLTexture {
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: width, height: height, mipmapped: false)
+            descriptor.storageMode = .shared; descriptor.usage = [.shaderRead]
+            let texture = try #require(device.makeTexture(descriptor: descriptor))
+            texture.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: bytes, bytesPerRow: rowBytes)
+            return texture
         }
-        let ta = try a.withUnsafeBytes { try texture(width, height, .bgra8Unorm, $0.baseAddress!, width * 4) }
-        let tb = try b.withUnsafeBytes { try texture(width, height, .bgra8Unorm, $0.baseAddress!, width * 4) }
-        let w = Int(fields.columns), h = Int(fields.rows)
-        let f = try texture(w, h, .rg32Float, #require(fields.forward), w * 8)
-        let k = try texture(w, h, .rg32Float, #require(fields.backward), w * 8)
+        let previousTexture = try previous.withUnsafeBytes { try texture(width, height, .bgra8Unorm, $0.baseAddress!, width * 4) }
+        let currentTexture = try current.withUnsafeBytes { try texture(width, height, .bgra8Unorm, $0.baseAddress!, width * 4) }
+        let columns = Int(fields.columns), rows = Int(fields.rows)
+        let forward = try texture(columns, rows, .rg32Float, #require(fields.forward), columns * 8)
+        let backward = try texture(columns, rows, .rg32Float, #require(fields.backward), columns * 8)
         var buffer: CVPixelBuffer?
-        let attrs: [String: Any] = [kCVPixelBufferIOSurfacePropertiesKey as String: [:], kCVPixelBufferMetalCompatibilityKey as String: true]
-        CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, attrs as CFDictionary, &buffer)
-        let out = try #require(buffer), surface = try #require(CVPixelBufferGetIOSurface(out)?.takeUnretainedValue())
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
-        d.storageMode = .shared; d.usage = [.shaderWrite]
-        let target = try #require(device.makeTexture(descriptor: d, iosurface: surface, plane: 0))
-        let cb = try #require(queue.makeCommandBuffer()), e = try #require(cb.makeComputeCommandEncoder())
-        e.setComputePipelineState(pipeline)
-        for (i, t) in [ta, tb, f, k, target].enumerated() { e.setTexture(t, index: i) }
+        let attributes: [String: Any] = [kCVPixelBufferIOSurfacePropertiesKey as String: [:], kCVPixelBufferMetalCompatibilityKey as String: true]
+        CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, attributes as CFDictionary, &buffer)
+        let output = try #require(buffer), surface = try #require(CVPixelBufferGetIOSurface(output)?.takeUnretainedValue())
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+        descriptor.storageMode = .shared; descriptor.usage = [.shaderWrite]
+        let target = try #require(device.makeTexture(descriptor: descriptor, iosurface: surface, plane: 0))
+        let commandBuffer = try #require(queue.makeCommandBuffer()), encoder = try #require(commandBuffer.makeComputeCommandEncoder())
+        encoder.setComputePipelineState(pipeline)
+        for (index, texture) in [previousTexture, currentTexture, forward, backward, target].enumerated() {
+            encoder.setTexture(texture, index: index)
+        }
         var constants = SIMD4<Float>(Float(width), Float(height), Float(fields.blockSize), Float(fields.sceneCut))
-        e.setBytes(&constants, length: 16, index: 0)
-        e.dispatchThreads(MTLSize(width: width, height: height, depth: 1), threadsPerThreadgroup: MTLSize(width: 16, height: 8, depth: 1))
-        e.endEncoding(); cb.commit(); cb.waitUntilCompleted()
-        #expect(cb.status == .completed)
-        return (out, (cb.gpuEndTime - cb.gpuStartTime) * 1000)
+        encoder.setBytes(&constants, length: 16, index: 0)
+        encoder.dispatchThreads(MTLSize(width: width, height: height, depth: 1), threadsPerThreadgroup: MTLSize(width: 16, height: 8, depth: 1))
+        encoder.endEncoding(); commandBuffer.commit(); commandBuffer.waitUntilCompleted()
+        #expect(commandBuffer.status == .completed)
+        return (output, (commandBuffer.gpuEndTime - commandBuffer.gpuStartTime) * 1000)
     }
     static let shader = """
         #include <metal_stdlib>

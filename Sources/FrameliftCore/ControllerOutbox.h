@@ -2,9 +2,10 @@
 // Framelift: controller states between vr_session_set_controller (the app's input queue) and
 // the session owner, which hands them to ChiakiBackend::submitController.
 //
-// The ordering rules are PushFPS's ControllerQueue (veyra/remoteplay/ControllerQueue.h): sticks and
-// motion coalesce into the newest waiting state, button / touch / trigger-band edges keep their
-// order, the queue is bounded, so a press and release between two owner reads both reach chiaki.
+// Ordering follows PushFPS's ControllerQueue (ported as framelift/remoteplay/ControllerQueue.h):
+// sticks and motion coalesce into the newest waiting state, button / touch / trigger-band edges
+// keep their order, and the queue is bounded, so a press and release between two owner reads both
+// reach chiaki.
 //
 // VRControllerState carries one IMU sample per call: each pushed state gets it as motionSamples[0]
 // (once, by timestamp) and the queue's merge keeps them all, in order. Pure: the caller holds its

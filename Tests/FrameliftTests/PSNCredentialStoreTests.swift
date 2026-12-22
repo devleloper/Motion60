@@ -2,15 +2,16 @@
 import CryptoKit
 import Foundation
 import Testing
-@testable import Framelift
+@testable import RemotePlay
+
+/// Stands in for the Secure Enclave: real authenticated encryption with an in-memory key.
+struct TestCryptor: CredentialCryptor {
+    let key = SymmetricKey(size: .bits256)
+    func seal(_ data: Data) throws -> Data { try #require(AES.GCM.seal(data, using: key).combined) }
+    func open(_ data: Data) throws -> Data { try AES.GCM.open(AES.GCM.SealedBox(combined: data), using: key) }
+}
 
 struct PSNCredentialStoreTests {
-    private struct TestCryptor: PSNCredentialCryptor {
-        let key = SymmetricKey(size: .bits256)
-        func seal(_ data: Data) throws -> Data { try #require(AES.GCM.seal(data, using: key).combined) }
-        func open(_ data: Data) throws -> Data { try AES.GCM.open(AES.GCM.SealedBox(combined: data), using: key) }
-    }
-
     private var authorization: PSNAuthorization {
         PSNAuthorization(
             accessToken: "fixture-access-secret", refreshToken: "fixture-refresh-secret",
@@ -19,6 +20,10 @@ struct PSNCredentialStoreTests {
 
     private func folder() -> URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("framelift-credentials-\(UUID().uuidString)", isDirectory: true)
+    }
+
+    private func permissions(of url: URL) throws -> Int? {
+        (try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? NSNumber)?.intValue
     }
 
     @Test func savesEncryptedCredentialsWithPrivatePermissionsAndRestoresAfterRelaunch() throws {
@@ -33,19 +38,18 @@ struct PSNCredentialStoreTests {
         #expect(bytes.range(of: Data(authorization.accessToken.utf8)) == nil)
         #expect(bytes.range(of: Data(authorization.refreshToken.utf8)) == nil)
         #expect(try PSNCredentialStore(directory: directory, cryptor: cipher).load() == authorization)
-        let fm = FileManager.default
-        #expect((try fm.attributesOfItem(atPath: directory.path)[.posixPermissions] as? NSNumber)?.intValue == 0o700)
-        #expect((try fm.attributesOfItem(atPath: file.path)[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+        #expect(try permissions(of: directory) == 0o700)
+        #expect(try permissions(of: file) == 0o600)
         var refreshed = authorization
         refreshed.accessToken = "fixture-rotated-access"
         refreshed.refreshToken = "fixture-rotated-refresh"
         try store.save(refreshed)
         #expect(try store.load() == refreshed)
-        #expect(try fm.contentsOfDirectory(atPath: directory.path) == ["psn.enc"])
-        #expect((try fm.attributesOfItem(atPath: file.path)[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path) == ["psn.enc"])
+        #expect(try permissions(of: file) == 0o600)
         try store.clear()
         #expect(try PSNCredentialStore(directory: directory, cryptor: cipher).load() == nil)
-        #expect(!fm.fileExists(atPath: file.path))
+        #expect(!FileManager.default.fileExists(atPath: file.path))
         try store.clear()
     }
 
@@ -55,15 +59,15 @@ struct PSNCredentialStoreTests {
         let store = PSNCredentialStore(directory: directory, cryptor: TestCryptor())
         _ = try store.load()
         let file = directory.appendingPathComponent("psn.enc")
-        let data = try JSONEncoder().encode(authorization)
-        try data.write(to: file)
+        let plaintext = try JSONEncoder().encode(authorization)
+        try plaintext.write(to: file)
         do {
             _ = try store.load()
             Issue.record("Plaintext credentials were accepted")
         } catch {
             #expect(!error.localizedDescription.contains(authorization.accessToken))
         }
-        #expect(try Data(contentsOf: file) == data)
+        #expect(try Data(contentsOf: file) == plaintext)
     }
 
     @Test func symlinksAreNotFollowedAndNewSignInReplacesTheLinkOnly() throws {
@@ -109,10 +113,10 @@ struct PSNCredentialStoreTests {
         #expect(saved.range(of: Data(authorization.refreshToken.utf8)) == nil)
         let cipher = DeviceCredentialCryptor()
         let plaintext = try JSONEncoder().encode(authorization)
-        let data = try cipher.seal(plaintext)
-        #expect(data.range(of: Data(authorization.accessToken.utf8)) == nil)
-        #expect(try DeviceCredentialCryptor().open(data) == plaintext)
-        var object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let sealed = try cipher.seal(plaintext)
+        #expect(sealed.range(of: Data(authorization.accessToken.utf8)) == nil)
+        #expect(try DeviceCredentialCryptor().open(sealed) == plaintext)
+        var object = try #require(JSONSerialization.jsonObject(with: sealed) as? [String: Any])
         var encrypted = try #require((object["ciphertext"] as? String).flatMap { Data(base64Encoded: $0) })
         encrypted[encrypted.startIndex] ^= 1
         object["ciphertext"] = encrypted.base64EncodedString()

@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import Foundation
 import Testing
+@testable import Controllers
 @testable import Framelift
+@testable import RemotePlay
 
 private let context = RedactionContext(
     homePath: "/Users/jdoe",
     userName: "jdoe",
+    fullName: "Jane Smith",
     macNames: ["Jane's MacBook Pro", "Janes-MacBook-Pro", "Janes-MacBook-Pro.local"],
     psnOnlineID: "CoolGamer_42",
     psnAccountID: "AbCdEfGhIjK=",
@@ -92,8 +95,44 @@ struct RedactionTests {
         #expect(r.redactLine("The PS5 refused the connection") == "The PS5 refused the connection")
     }
 
+    @Test func deviceNamedAfterItsOwner() {
+        #expect(redact("display Jane Smith's TV, pad of Smith, smith=1") == "display <user>'s TV, pad of <user>, smith=1")
+    }
+
     @Test func macName() {
         #expect(redact("host Janes-MacBook-Pro.local and Jane's MacBook Pro") == "host <mac> and <mac>")
+    }
+
+    @MainActor @Test func exportContextRedactsTheSignedInPSNAccount() {
+        let context = RedactionContext.current(consoles: [], psnOnlineID: "CoolGamer_42", psnAccountID: "AbCdEfGhIjK=")
+        let r = LogRedactor(context: context)
+        #expect(r.redactLine("signed in as CoolGamer_42") == "signed in as <psn-id>")
+        #expect(r.redactLine("remembered AbCdEfGhIjK= for pairing") == "remembered <psn-account> for pairing")
+    }
+}
+
+struct SystemReportTests {
+    @Test func settingsReportFrameGenerationAsChosen() {
+        var settings = StreamSettings()
+        settings.generateFrames = false
+        let input = InputSettings()
+        #expect(SystemReport.settingsLines(settings, input: input, debugLogs: false).contains { $0.contains("frame generation enabled=false") })
+        settings.generateFrames = true
+        #expect(SystemReport.settingsLines(settings, input: input, debugLogs: false).contains { $0.contains("frame generation enabled=true") })
+    }
+
+    @Test func settingsReportTheOutputScalingAndColourAStreamUsed() {
+        var settings = StreamSettings()
+        settings.upscaler = .metalFX
+        settings.sharpness = 0.75
+        settings.outputResolution = .qhd
+        settings.colourMode = .bt1886
+        settings.lockSixtyHz = true
+        settings.audioOffsetMs = 25
+        let report = SystemReport.settingsLines(settings, input: InputSettings(), debugLogs: false).joined(separator: "\n")
+        for field in ["upscaler=metalFX", "sharpness=0.75", "2560×1440", "colour=bt1886", "lockSixtyHz=true", "audioOffset=25.0ms"] {
+            #expect(report.contains(field), "missing \(field)")
+        }
     }
 }
 
@@ -148,6 +187,20 @@ struct SessionSummaryTests {
         #expect(s.lastLagLine?.contains("mean 11.0") == true)
         #expect(abs(s.durationSeconds - 60.5) < 0.01)
         #expect(s.text.contains("Duration: 1m 0s"))
+    }
+
+    @Test func metalMotionAndRescueRowsCountAsGeneratedFrames() {
+        let frames = """
+            seq,arrival_ms,decode_ms,interp_wait_ms,interp_ms,arrival_to_mid_present_ms,arrival_to_real_present_ms,backend,discontinuity
+            0,1000.00,5.0,1.0,6.00,40.00,50.00,7,0
+            1,1033.33,5.0,1.0,6.00,40.00,50.00,7,0
+            2,1066.67,5.0,1.0,9.00,42.00,52.00,8,0
+            3,1100.00,5.0,1.0,8.00,42.00,52.00,6,0
+            """
+        let s = SessionSummary.compute(framesCSV: frames, eventsLog: "")
+        #expect(s.metalMotion == 2 && s.rescue == 1 && s.appleML == 1)
+        #expect(s.generated == 4)
+        #expect(s.text.contains("Generated frames: 4 (Apple ML 25.0%, Metal Motion 50.0%, rescue 25.0%"))
     }
 
     @Test func emptyInputs() {
@@ -240,7 +293,7 @@ struct LogExporterTests {
         defer { try? fm.removeItem(at: work) }
         try fm.createDirectory(at: work, withIntermediateDirectories: true)
         let exporter = makeExporter(root: work.appendingPathComponent("missing"))
-        #expect(exporter.fileName.hasPrefix("Framelift-logs-") && exporter.fileName.hasSuffix(".zip"))
+        #expect(exporter.fileName.hasPrefix(AppIdentity.displayName + "-logs-") && exporter.fileName.hasSuffix(".zip"))
         let zip = work.appendingPathComponent(exporter.fileName)
         try exporter.export(to: zip)
         let list = Process()

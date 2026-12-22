@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a problem with Framelift.
+description: Report a problem with Slipstream.
 labels: [bug]
 body:
   - type: textarea
@@ -18,8 +18,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: Framelift version or commit
-      description: See Framelift › About Framelift.
+      label: Slipstream version or commit
+      description: See Slipstream › About Slipstream.
     validations:
       required: true
   - type: input
@@ -37,4 +37,4 @@ body:
     id: logs
     attributes:
       label: Logs
-      description: If available, attach a zip from Settings › Debug › Export Logs… Review it before posting.
+      description: If available, attach a zip from Settings › Diagnostics › Export logs. Review it before posting.

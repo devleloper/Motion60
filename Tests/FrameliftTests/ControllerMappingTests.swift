@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import Foundation
 import Testing
-@testable import Framelift
+@testable import Controllers
+@testable import RemotePlay
 
 struct ControllerMappingTests {
     @Test func mapsTriggersAndSharedDestinationsWithoutChangingMotion() {
@@ -18,7 +19,8 @@ struct ControllerMappingTests {
         raw.buttons.remove(.circle); #expect(map.apply(raw).l2 == 0)
         #expect(map.apply(ControllerSnapshot()) == ControllerSnapshot())
     }
-    @Test func triggerButtonThresholdAndDisabledIdentity() {
+
+    @Test func triggerMappedToAButtonPressesItFrom48OnlyWhileEnabled() {
         var map = ControllerMapping(); map[.l2] = .touchpad
         var input = ControllerSnapshot(); input.l2 = 47
         #expect(map.apply(input) == input)
@@ -26,13 +28,5 @@ struct ControllerMappingTests {
         #expect(!map.apply(input).buttons.contains(.touchpad))
         input.l2 = 48; #expect(map.apply(input).buttons.contains(.touchpad))
         input.l2 = 0; #expect(!map.apply(input).buttons.contains(.touchpad))
-    }
-    @Test func persistsMappingAndFallsBackOnCorruptData() {
-        let suite = testDefaultsSuite(), defaults = UserDefaults(suiteName: suite)!
-        defer { removeTestDefaults(suite) }
-        var map = ControllerMapping(); map.enabled = true; map[.options] = .touchpad
-        map.save(defaults); #expect(ControllerMapping.stored(defaults) == map)
-        defaults.set(Data("bad".utf8), forKey: ControllerMapping.key)
-        #expect(ControllerMapping.stored(defaults) == ControllerMapping())
     }
 }

@@ -17,7 +17,8 @@ fail() { print -u2 -r -- "$*"; exit 1; }
 [[ "$(uname -m)" == arm64 ]] || fail "Open Terminal natively on Apple Silicon, with Run using Rosetta turned off."
 OS_VERSION="$(sw_vers -productVersion)"
 (( ${OS_VERSION%%.*} >= 26 )) || fail "Motion60 needs macOS 26 or later. This Mac runs $OS_VERSION."
-print -- "Motion60 1.4.1 — native Apple Silicon build. macOS 26 support is experimental."
+VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)"
+print -- "Motion60 $VERSION — native Apple Silicon build. macOS 26 support is experimental."
 sdk_usable() {
   local version
   version=$(DEVELOPER_DIR="$1" xcrun --sdk macosx --show-sdk-version 2>/dev/null) || return 1
@@ -80,7 +81,7 @@ command -v cmake >/dev/null || fail "CMake was not installed successfully."
 patches=(scripts/patches/*.patch(N) scripts/patches/curl/*.patch(N))
 fingerprint=$({
   print -r -- "arm64 SDK=$SDK_VERSION deployment=26.0"
-  shasum -a 256 scripts/build_chiaki.sh "${patches[@]}"
+  shasum -a 256 scripts/build_chiaki.sh scripts/requirements-build.txt "${patches[@]}"
   brew list --versions "${dependencies[@]}"
   brew list --versions "$python_formula"
   python3 --version

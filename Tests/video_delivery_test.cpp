@@ -170,6 +170,28 @@ void chiakiFrameGapsKeepUsableReferences() {
     inbox.invalidate(); inbox.finishStop();
 }
 
+void countWake(void* user) noexcept { ++*static_cast<int*>(user); }
+
+void expiredQueueWakesTheOwnerToSendItsIdrRequest() {
+    SessionInbox inbox;
+    int wakes = 0;
+    inbox.setWakeHook(countWake, &wakes);
+    auto token = inbox.begin(monotonic100ns());
+    CHECK(token.video(sample(token, SampleKind::CodecConfig, 0)));
+    CHECK(token.video(sample(token, SampleKind::AccessUnit, 1, true)));
+    CHECK(token.video(sample(token, SampleKind::AccessUnit, 2)));
+    const auto pushed = wakes;
+    CHECK(inbox.tryVideo(monotonic100ns()).has_value());
+    CHECK(wakes == pushed);
+    CHECK(!inbox.takeIdrRequest(monotonic100ns()));
+    CHECK(!inbox.tryVideo(monotonic100ns() + QueueLimits{}.maxAge100ns + 10000000));
+    CHECK(wakes == pushed + 1);
+    CHECK(inbox.takeIdrRequest(monotonic100ns()));
+    CHECK(!inbox.tryVideo(monotonic100ns()));
+    CHECK(wakes == pushed + 1);
+    inbox.invalidate(); inbox.finishStop();
+}
+
 void uncheckedFrameGapsStillRequireAKeyframe() {
     SessionInbox inbox;
     auto token = inbox.begin(monotonic100ns());
@@ -188,5 +210,6 @@ int main() {
     stopWaitsForCallbackAndExceptionsJoin();
     chiakiFrameGapsKeepUsableReferences();
     uncheckedFrameGapsStillRequireAKeyframe();
+    expiredQueueWakesTheOwnerToSendItsIdrRequest();
     std::puts("video delivery: blocked callback, bounded recovery, owner progress and join passed");
 }

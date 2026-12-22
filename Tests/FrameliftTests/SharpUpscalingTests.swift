@@ -3,7 +3,8 @@ import CoreVideo
 import Foundation
 import Metal
 import Testing
-@testable import Framelift
+@testable import Presentation
+@testable import RemotePlay
 
 struct SharpUpscalingTests {
     enum SourceFormat: CaseIterable {
@@ -153,28 +154,29 @@ struct SharpUpscalingTests {
     private func render(
         _ source: Source, size: (Int, Int), sharpness: Float, encoder: PresentEncoder
     ) throws -> (luma: [Float], method: UpscaleMethod) {
-        let ctx = try RenderContext.shared()
+        let context = try RenderContext.shared()
         encoder.colour = ColourMapping.decide(
             ColourTags(matrix: nil, primaries: nil, transfer: nil, fullRange: source.format.fullRange), mode: .automatic)
         encoder.upscaler = .sharp
         encoder.sharpness = sharpness
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba32Float, width: size.0, height: size.1, mipmapped: false)
-        d.usage = [.renderTarget, .shaderRead]
-        d.storageMode = .shared
-        let target = try #require(ctx.device.makeTexture(descriptor: d))
-        let cb = try #require(ctx.queue.makeCommandBuffer())
-        let done = try #require(encoder.encode(source.buffer, into: target, commandBuffer: cb, hud: nil))
-        cb.commit()
-        cb.waitUntilCompleted()
-        withExtendedLifetime(done.keep) {}
-        try #require(cb.status == .completed)
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .rgba32Float, width: size.0, height: size.1, mipmapped: false)
+        descriptor.usage = [.renderTarget, .shaderRead]
+        descriptor.storageMode = .shared
+        let target = try #require(context.device.makeTexture(descriptor: descriptor))
+        let commandBuffer = try #require(context.queue.makeCommandBuffer())
+        let encoded = try #require(encoder.encode(source.buffer, into: target, commandBuffer: commandBuffer, hud: nil))
+        commandBuffer.commit()
+        commandBuffer.waitUntilCompleted()
+        withExtendedLifetime(encoded.keep) {}
+        try #require(commandBuffer.status == .completed)
         var pixels = [SIMD4<Float>](repeating: .zero, count: size.0 * size.1)
-        pixels.withUnsafeMutableBytes {
+        try pixels.withUnsafeMutableBytes {
             target.getBytes(
-                $0.baseAddress!, bytesPerRow: size.0 * MemoryLayout<SIMD4<Float>>.stride,
+                try #require($0.baseAddress), bytesPerRow: size.0 * MemoryLayout<SIMD4<Float>>.stride,
                 from: MTLRegionMake2D(0, 0, size.0, size.1), mipmapLevel: 0)
         }
         // Neutral chroma makes each RGB component equal to the expanded luma.
-        return (pixels.map(\.x), done.method)
+        return (pixels.map(\.x), encoded.method)
     }
 }

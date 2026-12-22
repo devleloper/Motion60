@@ -4,7 +4,8 @@ import Foundation
 import Metal
 import QuartzCore
 import Testing
-@testable import Framelift
+@testable import Presentation
+@testable import RemotePlay
 
 struct FrameGenerationCheckTests {
     private struct VideoBuffer: @unchecked Sendable { let value: CVPixelBuffer? }
@@ -64,9 +65,10 @@ struct FrameGenerationCheckTests {
         #expect(luma.allSatisfy { (440...585).contains($0) })
     }
 
-    @Test(.enabled(if: AppleLLFIInterpolator.isSupported)) func setupCheckAndRecordedComparison() async throws {
-        let env = ProcessInfo.processInfo.environment
-        guard let clip = env["FRAMELIFT_CHECK_CAPTURE"] else { return }
+    @Test(.enabled(if: AppleLLFIInterpolator.isSupported),
+          .enabled(if: ProcessInfo.processInfo.environment["FRAMELIFT_CHECK_CAPTURE"] != nil, "Needs a recorded 1080p clip in FRAMELIFT_CHECK_CAPTURE"))
+    func builtInAndRecordedChecksGenerateNearlyEveryFrameOnTime() async throws {
+        let clip = try #require(ProcessInfo.processInfo.environment["FRAMELIFT_CHECK_CAPTURE"])
         for url in [URL?.none, URL(fileURLWithPath: clip)] {
             let report = try await FrameGenerationCheck.run(recording: url)
             #expect(report.width == 1920 && report.height == 1080)
@@ -94,7 +96,7 @@ struct FrameGenerationCheckTests {
     func videoToolboxUpscalesRecorded720pFrame() async throws {
         let clip = try #require(ProcessInfo.processInfo.environment["FRAMELIFT_CHECK_720P"])
         try #require(AppleMLUpscaler.isSupported)
-        let source = try #require(OfflineFrameGenHarness.decode(clip: clip, from: 30, count: 1, w: 1280, h: 720).first)
+        let source = try #require(OfflineFrameGenHarness.decode(clip: clip, from: 30, count: 1, width: 1280, height: 720).first)
         let upscaler = AppleMLUpscaler()
         let output: VideoBuffer = await withCheckedContinuation { continuation in
             if !upscaler.submit(source, completion: { continuation.resume(returning: VideoBuffer(value: $0)) }) {
@@ -114,7 +116,7 @@ struct FrameGenerationCheckTests {
 
     private func checkUpscalingAlongsideInterpolation(clip: String, upscaler: AppleMLUpscaler) async throws {
         let count = 20
-        let frames = try OfflineFrameGenHarness.decode(clip: clip, from: 30, count: 2 * count + 1, w: 1280, h: 720)
+        let frames = try OfflineFrameGenHarness.decode(clip: clip, from: 30, count: 2 * count + 1, width: 1280, height: 720)
         try #require(frames.count == 2 * count + 1)
         let generator = AppleLLFIInterpolator(keepWarm: false)
         generator.prepare(width: 1280, height: 720)
@@ -134,7 +136,7 @@ struct FrameGenerationCheckTests {
                 group.addTask {
                     await withCheckedContinuation { continuation in
                         generator.interpolate(previous: previous.value!, current: current.value!) { result in
-                            continuation.resume(returning: .interpolation(result.frames.isEmpty ? nil : result.wallMs))
+                            continuation.resume(returning: .interpolation(result.frame == nil ? nil : result.wallMs))
                         }
                     }
                 }
@@ -167,6 +169,6 @@ struct FrameGenerationCheckTests {
         bytes.withUnsafeMutableBytes { (raw: UnsafeMutableRawBufferPointer) in
             for y in 0..<height { for x in 0..<width { raw[y * width + x] = luma(x, y) } }
         }
-        return try #require(OfflineFrameGenHarness.makeBuffer(bytes, w: width, h: height))
+        return try #require(OfflineFrameGenHarness.makeBuffer(bytes, width: width, height: height))
     }
 }

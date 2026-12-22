@@ -1,5 +1,33 @@
 # Changelog
 
+## Slipstream 2.0.0 - 2026-12-22
+
+Motion60 is now Slipstream, with a new interface. Paired consoles, settings, sign-in and data folders carry over, and the app file is still `Motion60.app`.
+
+### Added
+
+- A Home screen with the console, its state and one Play button, and screens for Graphics, Performance, Controller, PS profile and Settings (⌘1 – ⌘5, ⌘,).
+- Controls over the game on Esc: frame generation, graphics, display, performance, controller, sound, microphone, screenshot, recording and window mode.
+- A step-by-step setup for the first console.
+- Light and dark appearance, and Russian next to English. Both can follow macOS.
+- 3D models of the console and the controller. The controller follows the buttons, sticks and motion of your DualSense. The models stop with Reduce Motion, in a hidden window and during a game.
+- Help with shortcuts and common problems (⌘?).
+
+### Changed
+
+- Esc shows or hides the controls. It used to end the stream. Disconnect is now ⇧⌘D. ⇧⌘Q still ends the stream while the game window is in front.
+- A new DualSense setup starts with the PS5's own behaviour: every effect over USB and Bluetooth, touches and swipes. Saved settings stay. **Same as on the PS5** on the Controller screen applies the new defaults.
+- **Find best mode** is now **Optimize for My Mac** on the Performance screen, and looks at the display too.
+- The Graphics screen has five picture profiles. The other modes are under **Advanced settings › More settings › More modes**.
+- Pairing keys are sealed with this Mac's Secure Enclave, and keys an earlier version left unencrypted are sealed at the first launch. Sealed keys can be read only on the Mac that saved them: after Migration Assistant or a restore to another Mac, remove the console and pair it again. Pairing needs a usable Secure Enclave, which virtual machines don't have.
+- Logs name the kind of audio output instead of the device, and exported logs leave out your full name.
+
+### Fixed
+
+- The controller's motion axes. The PS5 got the axis out of the controller's face in place of the one towards the player.
+- A failure to save a refreshed PlayStation sign-in no longer stops the action that needed it.
+- When a stream ends with an error, the main window opens to show it.
+
 ## Motion60 1.4.1 - 2026-12-21
 
 - Changed: new Motion60 app icon (replaces the Framelift icon).

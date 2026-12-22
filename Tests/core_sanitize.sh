@@ -3,7 +3,6 @@
 # Usage: Tests/core_sanitize.sh asan|tsan [stress_seconds] [session_cycles]
 set -eu
 cd "$(dirname "$0")/.."
-export DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}
 MODE=${1:-asan}; SECS=${2:-60}; CYCLES=${3:-20}
 case "$MODE" in
   asan) SAN="-fsanitize=address,undefined -fno-sanitize-recover=undefined" ;;
@@ -11,7 +10,7 @@ case "$MODE" in
   *) echo "mode must be asan or tsan" >&2; exit 2 ;;
 esac
 OUT=build/core_$MODE; mkdir -p "$OUT"
-INC="-ISources/FrameliftCore -ISources/FrameliftCore/include -ISources/FrameliftCore/RemotePlay/include -Ibuild/chiaki-dist/include -I/opt/homebrew/opt/openssl@3/include"
+INC="-ISources/FrameliftCore -ISources/FrameliftCore/include -ISources/FrameliftCore/RemotePlay/include -Ibuild/chiaki-dist/include -I$(brew --prefix)/opt/openssl@3/include"
 CXX="xcrun clang++ -std=c++20 -g -O1 -fno-omit-frame-pointer $SAN $INC"
 OBJS=""
 for src in Sources/FrameliftCore/*.cpp Sources/FrameliftCore/RemotePlay/*.cpp; do

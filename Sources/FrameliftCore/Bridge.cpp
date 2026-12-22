@@ -17,7 +17,6 @@
 #include <pthread/qos.h>
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
@@ -34,12 +33,15 @@ enum : int32_t {
     kErrInvalidArgument = -2001,
     kErrInternal = -2002,
     kErrNoSession = -2003,
+    kErrInternetSetup = -2101,
 };
 // A Chiaki QUIT is reported by the backend as token.failed(2000 + reason).
 constexpr int kQuitBase = 2000;
 constexpr int kQuitReasonMax = 13; // CHIAKI_QUIT_REASON_PSN_REGIST_FAILED
-// Backstop only: media, events and feedback all wake the owner immediately.
-constexpr auto kIdleWait = std::chrono::milliseconds(1);
+// Media, events, feedback, video expiry and app commands wake the owner. The timeout only bounds
+// work nothing signals (a rate-limited IDR retry, a failed video worker, the telemetry tick):
+// 10 ms keeps that within one 60 fps frame while an idle owner wakes only 100 times a second.
+constexpr HostTime kIdleWait100ns = 100000;
 constexpr HostTime kStatsInterval100ns = 1000000; // 100 ms
 
 void wipe(void* ptr, std::size_t n) noexcept {
@@ -114,7 +116,117 @@ private:
     std::size_t next_ = 0, count_ = 0;
 };
 
-double ms100ns(HostTime from, HostTime to) noexcept { return to >= from ? double(to - from) / 10000.0 : 0.0; }
+double elapsedMs(HostTime from, HostTime to) noexcept { return to >= from ? double(to - from) / 10000.0 : 0.0; }
+
+// Owner thread only: what it delivered and how promptly it ran.
+struct OwnerMetrics {
+    uint64_t audioBlocks = 0, idrSent = 0, wakeups = 0, idleTimeouts = 0;
+    LatencyWindow audioQueueLatency;
+    double loopGapMax = 0;
+};
+
+struct VideoMetrics {
+    uint64_t units = 0, configs = 0;
+    LatencyWindow queueLatency, callbackTime;
+};
+
+VRDiagnostics diagnosticsFrom(const NativeSnapshot& native, const SessionInbox::Snapshot& inbox,
+                              const VideoMetrics& delivered, const OwnerMetrics& owner) {
+    const auto& video = inbox.video;
+    const auto& audio = inbox.audio;
+    VRDiagnostics d{};
+    d.valid = true;
+    d.session_state = static_cast<int32_t>(inbox.state);
+    d.inbox_error = inbox.errorCode;
+    d.last_quit_reason = native.lastQuitReason;
+    d.last_api_error = native.lastApiError;
+    d.video_access_units = video.accessUnits;
+    d.video_config_messages = video.configMessages;
+    d.video_accepted = video.accepted;
+    d.video_consumed = video.consumed;
+    d.video_dropped = video.dropped;
+    d.video_rejected = video.rejected;
+    d.video_recoveries = video.recoveries;
+    d.video_idr_requests = video.idrRequests;
+    d.video_epoch = video.epoch;
+    d.video_depth = static_cast<uint32_t>(video.depth);
+    d.video_high_water_depth = static_cast<uint32_t>(video.highWaterDepth);
+    d.video_bytes_queued = video.bytes;
+    d.video_high_water_bytes = video.highWaterBytes;
+    d.video_waiting_for_idr = video.waitingForIdr;
+    d.audio_accepted = audio.accepted;
+    d.audio_consumed = audio.consumed;
+    d.audio_dropped = audio.dropped;
+    d.audio_rejected = audio.rejected;
+    d.audio_buffered_ms = audio.bufferedMs;
+    d.stale_callbacks = inbox.staleCallbacks;
+    d.inbox_received_bytes = inbox.receivedBytes;
+    d.inbox_frames_lost = inbox.framesLost;
+    d.inbox_reference_recoveries = inbox.referenceRecoveryEvents;
+    d.received_fps = inbox.receivedFps; // inbox window is 1 s (10^7 x 100 ns)
+    d.video_mbps = inbox.videoMbps;
+    d.chiaki_video_callbacks = native.videoCallbacks;
+    d.chiaki_audio_callbacks = native.audioCallbacks;
+    d.callback_rejected = native.callbackRejected;
+    d.packets_received = native.packetReceived;
+    d.packets_lost = native.packetLost;
+    d.log_warnings = native.warnings;
+    d.log_errors = native.errors;
+    d.log_infos = native.infos;
+    d.transport_errors = native.transportErrors;
+    d.assembly_errors = native.assemblyErrors;
+    d.fec_success = native.fecSuccess;
+    d.fec_failed = native.fecFailed;
+    d.idr_retries = native.idrRetries;
+    d.missing_reference_frames = native.missingReferenceFrames;
+    d.corrupt_frame_reports = native.corruptFrameReports;
+    d.metadata_frames_lost = native.metadataFramesLost;
+    d.metadata_recovered_frames = native.metadataRecoveredFrames;
+    d.chiaki_video_bytes = native.videoBytes;
+    d.server_target_bitrate = native.serverTargetBitrate;
+    d.quality_reports = native.qualityReports;
+    d.delivered_video_units = delivered.units;
+    d.delivered_config_units = delivered.configs;
+    d.delivered_audio_blocks = owner.audioBlocks;
+    d.idr_sent = owner.idrSent;
+    const auto videoQueue = delivered.queueLatency.summary();
+    const auto audioQueue = owner.audioQueueLatency.summary();
+    const auto videoCallback = delivered.callbackTime.summary();
+    d.video_queue_latency_ms_p50 = videoQueue[0];
+    d.video_queue_latency_ms_p99 = videoQueue[1];
+    d.video_queue_latency_ms_max = videoQueue[2];
+    d.audio_queue_latency_ms_p50 = audioQueue[0];
+    d.audio_queue_latency_ms_p99 = audioQueue[1];
+    d.audio_queue_latency_ms_max = audioQueue[2];
+    d.video_callback_ms_p50 = videoCallback[0];
+    d.video_callback_ms_p99 = videoCallback[1];
+    d.video_callback_ms_max = videoCallback[2];
+    d.owner_loop_gap_ms_max = owner.loopGapMax;
+    d.owner_wakeups = owner.wakeups;
+    d.owner_idle_timeouts = owner.idleTimeouts;
+    d.takion_version = native.takionVersion;
+    d.takion_v20_offered = native.takionV20Offered;
+    d.packets_received_total = native.packetReceivedTotal;
+    d.packets_lost_total = native.packetLostTotal;
+    d.audio_source_channels = native.audioSourceChannels;
+    return d;
+}
+
+VRStats statsFrom(const NativeSnapshot& native, const SessionInbox::Snapshot& inbox,
+                  const VideoMetrics& delivered, const OwnerMetrics& owner) {
+    VRStats s{};
+    s.connected = native.connected;
+    s.video_units = delivered.units;
+    s.audio_blocks = owner.audioBlocks;
+    s.packets_received = native.packetReceived;
+    s.packets_lost = native.packetLost;
+    s.warnings = native.warnings;
+    s.errors = native.errors;
+    s.idr_requests = std::max<uint64_t>(owner.idrSent, inbox.video.idrRequests);
+    s.last_quit_reason = native.lastQuitReason;
+    s.server_target_bitrate = native.serverTargetBitrate;
+    return s;
+}
 
 // Process-wide chiaki log forwarding (vr_set_log_callback). The mutex is held while calling the
 // app so that after vr_set_log_callback(NULL) returns no call is in flight.
@@ -159,7 +271,6 @@ struct VRSession {
     std::string accessToken;
     std::array<uint8_t, 32> consoleUid{};
     std::unique_ptr<PSNConnection> psn;
-    ~VRSession() { if (!accessToken.empty()) wipe(accessToken.data(), accessToken.size()); }
     std::thread owner;
 
     // Command/wake state. Never held while calling the inbox, the backend or a C callback.
@@ -175,7 +286,8 @@ struct VRSession {
     bool idrRequested = false;
     using MicrophoneBlock = std::array<int16_t, VR_MICROPHONE_SAMPLES>;
     // AVAudioEngine taps can deliver up to 400 ms of audio in one callback.
-    std::array<MicrophoneBlock, 64> microphoneBlocks{};
+    using MicrophoneBlocks = std::array<MicrophoneBlock, 64>;
+    MicrophoneBlocks microphoneBlocks{};
     size_t microphoneCount = 0;
     bool microphoneWanted = false;
     std::optional<std::pair<bool, int32_t>> microphoneRequest;
@@ -185,6 +297,28 @@ struct VRSession {
     VRStats stats{};
     VRDiagnostics diagnostics{};
     bool leaked = false; // backend join failed: memory may still be referenced by Chiaki threads
+
+    // Owner thread only.
+    OwnerMetrics ownerMetrics;
+    uint64_t pinEventsSeen = 0;
+    bool connectedSent = false, terminalSent = false;
+    // Written by the video delivery worker, copied by the owner's telemetry tick.
+    std::mutex videoMetricsMutex;
+    VideoMetrics videoMetrics;
+
+    // What the app queued since the owner's last pass, copied out under `mutex`. The buffers are
+    // reused so a pass does not allocate.
+    struct OwnerCommands {
+        ~OwnerCommands() { wipe(pin.data(), pin.size()); } // a stop can end the pump before the PIN is sent
+        bool stop = false, idr = false, hasPin = false;
+        std::array<char, 9> pin{};
+        std::vector<ControllerState> controllers;
+        std::optional<std::pair<bool, int32_t>> microphoneRequest;
+        size_t microphoneCount = 0;
+        MicrophoneBlocks microphoneBlocks{};
+    };
+
+    ~VRSession() { if (!accessToken.empty()) wipe(accessToken.data(), accessToken.size()); }
 
     static void wakeHook(void* user) noexcept {
         auto& self = *static_cast<VRSession*>(user);
@@ -208,6 +342,20 @@ struct VRSession {
         }
         cv.notify_all();
     }
+
+private:
+    bool startBackend(SessionInbox& inbox, ChiakiBackend& backend, SessionInbox::Token token);
+    void pumpUntilStopped(SessionInbox& inbox, ChiakiBackend& backend, Generation generation,
+                          const framelift::VideoDeliveryWorker& videoWorker);
+    HostTime waitForCommands(OwnerCommands& out);
+    void submitCommands(SessionInbox& inbox, ChiakiBackend& backend, Generation generation,
+                        OwnerCommands& commands, bool live);
+    void deliverVideo(QueuedVideo unit);
+    void deliverAudio(SessionInbox& inbox);
+    void forwardFeedback(ChiakiBackend& backend);
+    void emitStateChanges(const SessionInbox::Status& status);
+    void publishTelemetry(const ChiakiBackend& backend, const SessionInbox& inbox);
+    void shutdown(SessionInbox& inbox, ChiakiBackend& backend, framelift::VideoDeliveryWorker& videoWorker);
 };
 
 void VRSession::run() noexcept {
@@ -228,296 +376,232 @@ void VRSession::run() noexcept {
         } remoteBorrow{psn.get()};
         auto token = inbox.begin(monotonic100ns());
         const auto generation = token.generation();
-        NativeConnectRequest request;
-        request.host = host;
-        request.video = profile;
-        request.credentials = std::move(credentials);
-        BackendResult startResult;
-        if (psn) {
-            const auto error = psn->prepare(accessToken.c_str(), consoleUid.data(), [this](int stage) {
-                emitEvent(VR_EVENT_CONNECTION_PROGRESS, stage);
-            });
-            wipe(accessToken.data(), accessToken.size());
-            accessToken.clear();
-            if (error != CHIAKI_ERR_SUCCESS) {
-                inbox.invalidate(); inbox.finishStop();
-                finishStart(-2101);
-                emitEvent(VR_EVENT_FAILED, error == CHIAKI_ERR_CANCELED ? 14 : -2101);
-                return;
-            }
-            startResult = psn->handoff([&](auto handle) {
-                request.internetSession = handle;
-                return backend.start(request, std::move(token));
-            });
-        } else {
-            startResult = backend.start(request, std::move(token));
-        }
-        request.credentials = PairingCredentials{}; // wipe the copy now that chiaki has it
-        if (!startResult.ok) {
-            inbox.invalidate();
-            if (backend.stop().ok) inbox.finishStop();
-            finishStart(errorFrom(startResult));
-            if (psn) emitEvent(VR_EVENT_FAILED, errorFrom(startResult));
-            return;
-        }
+        if (!startBackend(inbox, backend, std::move(token))) return;
         started = true;
         finishStart(0);
 
-        uint64_t audioBlocks = 0, idrSent = 0, wakeups = 0, idleTimeouts = 0;
-        LatencyWindow audioQueueLatency;
-        struct VideoMetrics {
-            uint64_t units = 0, configs = 0;
-            LatencyWindow queueLatency, callbackTime;
-        } videoMetrics;
-        std::mutex videoMetricsMutex;
-        framelift::VideoDeliveryWorker videoWorker(inbox, videoWake, [&](QueuedVideo unit) {
-            const auto popped = monotonic100ns();
-            const auto& sample = unit.sample;
-            uint64_t configs = 0;
-            if (callbacks.video) {
-                if (unit.configBefore) {
-                    const auto& config = *unit.configBefore;
-                    callbacks.video(callbacks.user, config.payload.data(), config.payload.size(), true,
-                                    config.width, config.height, 0, false, hostTimeFromArrival(config.arrival100ns));
-                    configs = 1;
-                }
-                callbacks.video(callbacks.user, sample.payload.data(), sample.payload.size(), false,
-                                sample.width, sample.height, sample.framesLost,
-                                unit.resetDecoder || sample.referenceRecovered, hostTimeFromArrival(sample.arrival100ns));
-            }
-            const auto done = monotonic100ns();
-            std::lock_guard lock(videoMetricsMutex);
-            videoMetrics.queueLatency.add(ms100ns(sample.arrival100ns, popped));
-            if (callbacks.video) videoMetrics.callbackTime.add(ms100ns(popped, done));
-            ++videoMetrics.units;
-            videoMetrics.configs += configs;
+        framelift::VideoDeliveryWorker videoWorker(inbox, videoWake, [this](QueuedVideo unit) {
+            deliverVideo(std::move(unit));
         });
-        uint64_t pinEventsSeen = 0;
-        bool connectedSent = false, terminalSent = false;
-        HostTime lastStats = 0;
-        HostTime lastOwnerProgress = monotonic100ns();
-        double ownerLoopGapMax = 0;
-        std::vector<ControllerState> controllerBatch;
-        controllerBatch.reserve(ControllerQueue::kMaxPending + 1);
-        decltype(microphoneBlocks) microphoneBatch{};
-
-        for (;;) {
-            bool stop = false, idr = false, havePin = false;
-            std::array<char, 9> pinCopy{};
-            size_t micCount = 0;
-            std::optional<std::pair<bool, int32_t>> micRequest;
-            controllerBatch.clear();
-            {
-                std::unique_lock lock(mutex);
-                if (cv.wait_for(lock, kIdleWait, [&] { return woken || stopRequested; })) ++wakeups;
-                else ++idleTimeouts;
-                woken = false;
-                stop = stopRequested;
-                idr = std::exchange(idrRequested, false);
-                if (hasPin) {
-                    havePin = true;
-                    pinCopy = pin;
-                    wipe(pin.data(), pin.size());
-                    hasPin = false;
-                }
-                // Every waiting state, oldest first: a press and a release that both arrived since
-                // the last read each reach chiaki (which records each change in its button history).
-                controllers.drain(monotonic100ns(), controllerBatch);
-                micRequest = std::exchange(microphoneRequest, std::nullopt);
-                micCount = std::exchange(microphoneCount, 0);
-                std::copy_n(microphoneBlocks.begin(), micCount, microphoneBatch.begin());
-            }
-            if (stop) break;
-            if (videoWorker.failed()) { emitEvent(VR_EVENT_FAILED, kErrInternal); break; }
-
-            const auto status = inbox.status();
-            const bool live = status.state != SessionState::Failed;
-            if (havePin && live) {
-                const auto length = static_cast<std::size_t>(
-                    std::find(pinCopy.begin(), pinCopy.end(), '\0') - pinCopy.begin());
-                (void)backend.submitLoginPin(std::string_view(pinCopy.data(), length));
-            }
-            wipe(pinCopy.data(), pinCopy.size());
-            if (live)
-                for (const auto& state : controllerBatch) (void)backend.submitController(state);
-            if (micRequest) {
-                const auto [enable, requestID] = *micRequest;
-                const auto mic = backend.setMicrophone(enable);
-                emitEvent(VR_EVENT_MICROPHONE_RESULT, mic.ok ? 0 : mic.code, enable, requestID);
-            }
-            if (live)
-                for (size_t i = 0; i < micCount; ++i) backend.submitMicrophone(microphoneBatch[i].data());
-            // Only arm the (rate-limited) console IDR request; do not gate the ingress, the decoder
-            // already drops non-IDR units until a clean IDR.
-            if (idr) inbox.requestIdr(generation);
-
-            while (auto block = inbox.tryAudio()) {
-                audioQueueLatency.add(ms100ns(block->arrival100ns, monotonic100ns()));
-                if (callbacks.audio_timed && block->channels)
-                    callbacks.audio_timed(callbacks.user, block->samples.data(), block->frames(), block->channels,
-                                         block->rate, block->firstSample, hostTimeFromArrival(block->arrival100ns), block->discontinuity);
-                else if (callbacks.audio && block->channels)
-                    callbacks.audio(callbacks.user, block->samples.data(), block->frames(), block->channels,
-                                    block->rate);
-                ++audioBlocks;
-            }
-            // The ingress rate-limits IDR requests (500 ms) while it waits for a clean keyframe.
-            if (inbox.takeIdrRequest(monotonic100ns()) && backend.requestIdr().ok) ++idrSent;
-
-            // Feedback (rumble, adaptive triggers, haptics, motion reset).
-            auto feedback = backend.takeFeedback();
-            if (feedback.hapticIntensityChanged) emitEvent(VR_EVENT_HAPTIC_INTENSITY, feedback.hapticIntensity);
-            if (feedback.triggerIntensityChanged) emitEvent(VR_EVENT_TRIGGER_INTENSITY, feedback.triggerIntensity);
-            if (feedback.rumble) emitEvent(VR_EVENT_RUMBLE, 0, feedback.left, feedback.right);
-            if (feedback.triggers && callbacks.triggers)
-                callbacks.triggers(callbacks.user, feedback.leftTrigger[0], feedback.leftTrigger.data() + 1,
-                                   feedback.rightTrigger[0], feedback.rightTrigger.data() + 1);
-            if (!feedback.haptics.empty() && callbacks.haptics)
-                callbacks.haptics(callbacks.user, feedback.haptics.data(), feedback.haptics.size() / 2);
-            if (feedback.motionReset) emitEvent(VR_EVENT_MOTION_RESET, 0);
-
-            const auto after = inbox.status();
-            if (after.loginPinRequests > pinEventsSeen) {
-                pinEventsSeen = after.loginPinRequests;
-                emitEvent(VR_EVENT_LOGIN_PIN_REQUEST, 0);
-            }
-            if (!connectedSent &&
-                (after.state == SessionState::WaitingFirstFrame || after.state == SessionState::Streaming)) {
-                connectedSent = true;
-                emitEvent(VR_EVENT_CONNECTED, 0);
-            }
-            if (!terminalSent && after.state == SessionState::Failed) {
-                terminalSent = true;
-                const int code = after.errorCode;
-                if (code >= kQuitBase && code <= kQuitBase + kQuitReasonMax)
-                    emitEvent(VR_EVENT_QUIT, code - kQuitBase);
-                else
-                    emitEvent(VR_EVENT_FAILED, code != 0 ? code : kErrInternal);
-            }
-
-            const auto now = monotonic100ns();
-            ownerLoopGapMax = std::max(ownerLoopGapMax, ms100ns(lastOwnerProgress, now));
-            lastOwnerProgress = now;
-            if (now - lastStats >= kStatsInterval100ns) {
-                lastStats = now;
-                const auto native = backend.snapshot();
-                const auto inboxSnapshot = inbox.snapshot();
-                const auto& video = inboxSnapshot.video;
-                const auto& audio = inboxSnapshot.audio;
-                VRDiagnostics d{};
-                d.valid = true;
-                d.session_state = static_cast<int32_t>(inboxSnapshot.state);
-                d.inbox_error = inboxSnapshot.errorCode;
-                d.last_quit_reason = native.lastQuitReason;
-                d.last_api_error = native.lastApiError;
-                d.video_access_units = video.accessUnits;
-                d.video_config_messages = video.configMessages;
-                d.video_accepted = video.accepted;
-                d.video_consumed = video.consumed;
-                d.video_dropped = video.dropped;
-                d.video_rejected = video.rejected;
-                d.video_recoveries = video.recoveries;
-                d.video_idr_requests = video.idrRequests;
-                d.video_epoch = video.epoch;
-                d.video_depth = static_cast<uint32_t>(video.depth);
-                d.video_high_water_depth = static_cast<uint32_t>(video.highWaterDepth);
-                d.video_bytes_queued = video.bytes;
-                d.video_high_water_bytes = video.highWaterBytes;
-                d.video_waiting_for_idr = video.waitingForIdr;
-                d.audio_accepted = audio.accepted;
-                d.audio_consumed = audio.consumed;
-                d.audio_dropped = audio.dropped;
-                d.audio_rejected = audio.rejected;
-                d.audio_buffered_ms = audio.bufferedMs;
-                d.stale_callbacks = inboxSnapshot.staleCallbacks;
-                d.inbox_received_bytes = inboxSnapshot.receivedBytes;
-                d.inbox_frames_lost = inboxSnapshot.framesLost;
-                d.inbox_reference_recoveries = inboxSnapshot.referenceRecoveryEvents;
-                d.received_fps = inboxSnapshot.receivedFps; // inbox window is 1 s (10^7 x 100 ns)
-                d.video_mbps = inboxSnapshot.videoMbps;
-                d.chiaki_video_callbacks = native.videoCallbacks;
-                d.chiaki_audio_callbacks = native.audioCallbacks;
-                d.callback_rejected = native.callbackRejected;
-                d.packets_received = native.packetReceived;
-                d.packets_lost = native.packetLost;
-                d.log_warnings = native.warnings;
-                d.log_errors = native.errors;
-                d.log_infos = native.infos;
-                d.transport_errors = native.transportErrors;
-                d.assembly_errors = native.assemblyErrors;
-                d.fec_success = native.fecSuccess;
-                d.fec_failed = native.fecFailed;
-                d.idr_retries = native.idrRetries;
-                d.missing_reference_frames = native.missingReferenceFrames;
-                d.corrupt_frame_reports = native.corruptFrameReports;
-                d.metadata_frames_lost = native.metadataFramesLost;
-                d.metadata_recovered_frames = native.metadataRecoveredFrames;
-                d.chiaki_video_bytes = native.videoBytes;
-                d.server_target_bitrate = native.serverTargetBitrate;
-                d.quality_reports = native.qualityReports;
-                const auto deliveredVideo = [&] {
-                    std::lock_guard lock(videoMetricsMutex);
-                    return videoMetrics;
-                }();
-                d.delivered_video_units = deliveredVideo.units;
-                d.delivered_config_units = deliveredVideo.configs;
-                d.delivered_audio_blocks = audioBlocks;
-                d.idr_sent = idrSent;
-                const auto vq = deliveredVideo.queueLatency.summary();
-                const auto aq = audioQueueLatency.summary();
-                const auto vc = deliveredVideo.callbackTime.summary();
-                d.video_queue_latency_ms_p50 = vq[0];
-                d.video_queue_latency_ms_p99 = vq[1];
-                d.video_queue_latency_ms_max = vq[2];
-                d.audio_queue_latency_ms_p50 = aq[0];
-                d.audio_queue_latency_ms_p99 = aq[1];
-                d.audio_queue_latency_ms_max = aq[2];
-                d.video_callback_ms_p50 = vc[0];
-                d.video_callback_ms_p99 = vc[1];
-                d.video_callback_ms_max = vc[2];
-                d.owner_loop_gap_ms_max = ownerLoopGapMax;
-                d.owner_wakeups = wakeups;
-                d.owner_idle_timeouts = idleTimeouts;
-                d.takion_version = native.takionVersion;
-                d.takion_v20_offered = native.takionV20Offered;
-                d.packets_received_total = native.packetReceivedTotal;
-                d.packets_lost_total = native.packetLostTotal;
-                d.audio_source_channels = native.audioSourceChannels;
-                VRStats next{};
-                next.connected = native.connected;
-                next.video_units = deliveredVideo.units;
-                next.audio_blocks = audioBlocks;
-                next.packets_received = native.packetReceived;
-                next.packets_lost = native.packetLost;
-                next.warnings = native.warnings;
-                next.errors = native.errors;
-                next.idr_requests = std::max<uint64_t>(idrSent, video.idrRequests);
-                next.last_quit_reason = native.lastQuitReason;
-                next.server_target_bitrate = native.serverTargetBitrate;
-                std::lock_guard lock(statsMutex);
-                stats = next;
-                diagnostics = d;
-            }
-        }
-
-        // Required shutdown order: invalidate (stale callbacks rejected), stop+join Chiaki, finishStop.
-        inbox.invalidate();
-        videoWorker.stop();
-        if (psn) { psn->cancel(); psn->disarm(); }
-        const auto stopped = backend.stop();
-        if (stopped.ok) {
-            inbox.finishStop();
-        } else {
-            // Chiaki threads may still reference this session; ~ChiakiBackend quarantines itself.
-            std::lock_guard lock(mutex);
-            leaked = true;
-        }
-        std::lock_guard lock(statsMutex);
-        stats.connected = false;
+        pumpUntilStopped(inbox, backend, generation, videoWorker);
+        shutdown(inbox, backend, videoWorker);
     } catch (...) {
         if (!started) finishStart(kErrInternal);
         else emitEvent(VR_EVENT_FAILED, kErrInternal);
     }
+}
+
+// On failure the inbox is already stopped and the start error reported; returns false.
+bool VRSession::startBackend(SessionInbox& inbox, ChiakiBackend& backend, SessionInbox::Token token) {
+    NativeConnectRequest request; // its PairingCredentials wipe themselves on return
+    request.host = host;
+    request.video = profile;
+    request.credentials = std::move(credentials);
+    BackendResult startResult;
+    if (psn) {
+        const auto error = psn->prepare(accessToken.c_str(), consoleUid.data(), [this](int stage) {
+            emitEvent(VR_EVENT_CONNECTION_PROGRESS, stage);
+        });
+        wipe(accessToken.data(), accessToken.size());
+        accessToken.clear();
+        if (error != CHIAKI_ERR_SUCCESS) {
+            inbox.invalidate(); inbox.finishStop();
+            finishStart(kErrInternetSetup);
+            emitEvent(VR_EVENT_FAILED, error == CHIAKI_ERR_CANCELED ? static_cast<int32_t>(CHIAKI_ERR_CANCELED) : kErrInternetSetup);
+            return false;
+        }
+        startResult = psn->handoff([&](auto handle) {
+            request.internetSession = handle;
+            return backend.start(request, std::move(token));
+        });
+    } else {
+        startResult = backend.start(request, std::move(token));
+    }
+    if (startResult.ok) return true;
+    inbox.invalidate();
+    if (backend.stop().ok) inbox.finishStop();
+    finishStart(errorFrom(startResult));
+    if (psn) emitEvent(VR_EVENT_FAILED, errorFrom(startResult));
+    return false;
+}
+
+void VRSession::pumpUntilStopped(SessionInbox& inbox, ChiakiBackend& backend, Generation generation,
+                                 const framelift::VideoDeliveryWorker& videoWorker) {
+    OwnerCommands commands;
+    commands.controllers.reserve(ControllerQueue::kMaxPending + 1);
+    HostTime lastStats = 0;
+    for (;;) {
+        const auto due = waitForCommands(commands);
+        if (commands.stop) return;
+        if (videoWorker.failed()) { emitEvent(VR_EVENT_FAILED, kErrInternal); return; }
+
+        const bool live = inbox.status().state != SessionState::Failed;
+        submitCommands(inbox, backend, generation, commands, live);
+        deliverAudio(inbox);
+        // The ingress rate-limits IDR requests (500 ms) while it waits for a clean keyframe.
+        if (inbox.takeIdrRequest(monotonic100ns()) && backend.requestIdr().ok) ++ownerMetrics.idrSent;
+        forwardFeedback(backend);
+        emitStateChanges(inbox.status());
+
+        const auto now = monotonic100ns();
+        ownerMetrics.loopGapMax = std::max(ownerMetrics.loopGapMax, elapsedMs(due, now));
+        if (now - lastStats >= kStatsInterval100ns) {
+            lastStats = now;
+            publishTelemetry(backend, inbox);
+        }
+    }
+}
+
+// Returns when the pass became due: its wake, or the end of the idle wait when the owner woke late.
+HostTime VRSession::waitForCommands(OwnerCommands& out) {
+    out.controllers.clear();
+    std::unique_lock lock(mutex);
+    const auto idleWaitEnd = monotonic100ns() + kIdleWait100ns;
+    if (cv.wait_for(lock, std::chrono::nanoseconds(kIdleWait100ns * 100), [&] { return woken || stopRequested; }))
+        ++ownerMetrics.wakeups;
+    else
+        ++ownerMetrics.idleTimeouts;
+    const auto due = std::min(monotonic100ns(), idleWaitEnd);
+    woken = false;
+    out.stop = stopRequested;
+    out.idr = std::exchange(idrRequested, false);
+    out.hasPin = std::exchange(hasPin, false);
+    if (out.hasPin) {
+        out.pin = pin;
+        wipe(pin.data(), pin.size());
+    }
+    // Every waiting state, oldest first: a press and a release that both arrived since
+    // the last read each reach chiaki (which records each change in its button history).
+    controllers.drain(monotonic100ns(), out.controllers);
+    out.microphoneRequest = std::exchange(microphoneRequest, std::nullopt);
+    out.microphoneCount = std::exchange(microphoneCount, 0);
+    std::copy_n(microphoneBlocks.begin(), out.microphoneCount, out.microphoneBlocks.begin());
+    return due;
+}
+
+void VRSession::submitCommands(SessionInbox& inbox, ChiakiBackend& backend, Generation generation,
+                               OwnerCommands& commands, bool live) {
+    if (commands.hasPin && live) {
+        const auto length = static_cast<std::size_t>(
+            std::find(commands.pin.begin(), commands.pin.end(), '\0') - commands.pin.begin());
+        (void)backend.submitLoginPin(std::string_view(commands.pin.data(), length));
+    }
+    wipe(commands.pin.data(), commands.pin.size());
+    if (live)
+        for (const auto& state : commands.controllers) (void)backend.submitController(state);
+    if (commands.microphoneRequest) {
+        const auto [enable, requestID] = *commands.microphoneRequest;
+        const auto mic = backend.setMicrophone(enable);
+        emitEvent(VR_EVENT_MICROPHONE_RESULT, mic.ok ? 0 : mic.code, enable, requestID);
+    }
+    if (live)
+        for (size_t i = 0; i < commands.microphoneCount; ++i)
+            backend.submitMicrophone(commands.microphoneBlocks[i].data());
+    // Only arm the (rate-limited) console IDR request; do not gate the ingress, the decoder
+    // already drops non-IDR units until a clean IDR.
+    if (commands.idr) inbox.requestIdr(generation);
+}
+
+// Runs on the video delivery worker.
+void VRSession::deliverVideo(QueuedVideo unit) {
+    const auto popped = monotonic100ns();
+    const auto& sample = unit.sample;
+    uint64_t configs = 0;
+    if (callbacks.video) {
+        if (unit.configBefore) {
+            const auto& config = *unit.configBefore;
+            callbacks.video(callbacks.user, config.payload.data(), config.payload.size(), true,
+                            config.width, config.height, 0, false, hostTimeFromArrival(config.arrival100ns));
+            configs = 1;
+        }
+        callbacks.video(callbacks.user, sample.payload.data(), sample.payload.size(), false,
+                        sample.width, sample.height, sample.framesLost,
+                        unit.resetDecoder || sample.referenceRecovered, hostTimeFromArrival(sample.arrival100ns));
+    }
+    const auto done = monotonic100ns();
+    std::lock_guard lock(videoMetricsMutex);
+    videoMetrics.queueLatency.add(elapsedMs(sample.arrival100ns, popped));
+    if (callbacks.video) videoMetrics.callbackTime.add(elapsedMs(popped, done));
+    ++videoMetrics.units;
+    videoMetrics.configs += configs;
+}
+
+void VRSession::deliverAudio(SessionInbox& inbox) {
+    while (auto block = inbox.tryAudio()) {
+        ownerMetrics.audioQueueLatency.add(elapsedMs(block->arrival100ns, monotonic100ns()));
+        if (callbacks.audio_timed && block->channels)
+            callbacks.audio_timed(callbacks.user, block->samples.data(), block->frames(), block->channels,
+                                  block->rate, block->firstSample, hostTimeFromArrival(block->arrival100ns), block->discontinuity);
+        else if (callbacks.audio && block->channels)
+            callbacks.audio(callbacks.user, block->samples.data(), block->frames(), block->channels,
+                            block->rate);
+        ++ownerMetrics.audioBlocks;
+    }
+}
+
+// Rumble, adaptive triggers, haptics and motion reset.
+void VRSession::forwardFeedback(ChiakiBackend& backend) {
+    auto feedback = backend.takeFeedback();
+    if (feedback.hapticIntensityChanged) emitEvent(VR_EVENT_HAPTIC_INTENSITY, feedback.hapticIntensity);
+    if (feedback.triggerIntensityChanged) emitEvent(VR_EVENT_TRIGGER_INTENSITY, feedback.triggerIntensity);
+    if (feedback.rumble) emitEvent(VR_EVENT_RUMBLE, 0, feedback.left, feedback.right);
+    if (feedback.triggers && callbacks.triggers)
+        callbacks.triggers(callbacks.user, feedback.leftTrigger[0], feedback.leftTrigger.data() + 1,
+                           feedback.rightTrigger[0], feedback.rightTrigger.data() + 1);
+    if (!feedback.haptics.empty() && callbacks.haptics)
+        callbacks.haptics(callbacks.user, feedback.haptics.data(), feedback.haptics.size() / 2);
+    if (feedback.motionReset) emitEvent(VR_EVENT_MOTION_RESET, 0);
+}
+
+void VRSession::emitStateChanges(const SessionInbox::Status& status) {
+    if (status.loginPinRequests > pinEventsSeen) {
+        pinEventsSeen = status.loginPinRequests;
+        emitEvent(VR_EVENT_LOGIN_PIN_REQUEST, 0);
+    }
+    if (!connectedSent &&
+        (status.state == SessionState::WaitingFirstFrame || status.state == SessionState::Streaming)) {
+        connectedSent = true;
+        emitEvent(VR_EVENT_CONNECTED, 0);
+    }
+    if (!terminalSent && status.state == SessionState::Failed) {
+        terminalSent = true;
+        const int code = status.errorCode;
+        if (code >= kQuitBase && code <= kQuitBase + kQuitReasonMax)
+            emitEvent(VR_EVENT_QUIT, code - kQuitBase);
+        else
+            emitEvent(VR_EVENT_FAILED, code != 0 ? code : kErrInternal);
+    }
+}
+
+void VRSession::publishTelemetry(const ChiakiBackend& backend, const SessionInbox& inbox) {
+    const auto native = backend.snapshot();
+    const auto inboxSnapshot = inbox.snapshot();
+    const auto video = [&] {
+        std::lock_guard lock(videoMetricsMutex);
+        return videoMetrics;
+    }();
+    const auto nextDiagnostics = diagnosticsFrom(native, inboxSnapshot, video, ownerMetrics);
+    const auto nextStats = statsFrom(native, inboxSnapshot, video, ownerMetrics);
+    std::lock_guard lock(statsMutex);
+    stats = nextStats;
+    diagnostics = nextDiagnostics;
+}
+
+void VRSession::shutdown(SessionInbox& inbox, ChiakiBackend& backend, framelift::VideoDeliveryWorker& videoWorker) {
+    // Required shutdown order: invalidate (stale callbacks rejected), stop+join Chiaki, finishStop.
+    inbox.invalidate();
+    videoWorker.stop();
+    if (psn) { psn->cancel(); psn->disarm(); }
+    const auto stopped = backend.stop();
+    if (stopped.ok) {
+        inbox.finishStop();
+    } else {
+        // Chiaki threads may still reference this session; ~ChiakiBackend quarantines itself.
+        std::lock_guard lock(mutex);
+        leaked = true;
+    }
+    std::lock_guard lock(statsMutex);
+    stats.connected = false;
 }
 
 extern "C" {
@@ -673,12 +757,12 @@ void vr_session_submit_microphone(VRSession* session, const int16_t* samples, si
     {
         std::lock_guard lock(session->mutex);
         if (!session->microphoneWanted || session->stopRequested) return;
-        auto& q = session->microphoneBlocks;
-        if (session->microphoneCount == q.size()) {
-            std::move(q.begin() + 1, q.end(), q.begin());
+        auto& blocks = session->microphoneBlocks;
+        if (session->microphoneCount == blocks.size()) {
+            std::move(blocks.begin() + 1, blocks.end(), blocks.begin());
             --session->microphoneCount;
         }
-        std::copy_n(samples, count, q[session->microphoneCount++].begin());
+        std::copy_n(samples, count, blocks[session->microphoneCount++].begin());
         session->woken = true;
     }
     session->cv.notify_one();
