@@ -4,7 +4,7 @@ import Foundation
 import FrameliftCore
 
 package struct PairingError: LocalizedError {
-    var code: Int32
+    package var code: Int32
     /// What the console said (HTTP status / Sony's RP-Application-Reason), when it rejected the request.
     var consoleDetail: String = ""
     package var errorDescription: String? {

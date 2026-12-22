@@ -154,7 +154,7 @@ package protocol ControllerSink: AnyObject {
     func send(_ state: ControllerSnapshot)
 }
 
-package enum ControllerEffectIntensity: Int32, Sendable {
+package enum ControllerEffectIntensity: Int32, Codable, CaseIterable, Sendable {
     case off = 0, strong = 1, medium = 2, weak = 3
 
     package var scale: Float {
@@ -165,6 +165,9 @@ package enum ControllerEffectIntensity: Int32, Sendable {
         case .weak: 0.33
         }
     }
+
+    /// What reaches the pad when both the console and the user limit an effect.
+    package func limited(by other: Self) -> Self { other.scale < scale ? other : self }
 }
 
 package enum ControllerFeedbackEvent: Sendable {

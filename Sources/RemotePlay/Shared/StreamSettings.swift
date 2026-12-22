@@ -193,10 +193,11 @@ package enum InterpolatorKind: String, CaseIterable, Identifiable, Codable, Send
 }
 
 package enum OutputResolution: Int, CaseIterable, Codable, Sendable {
-    case automatic = 0, qhd = 1440, uhd = 2160
+    case automatic = 0, fhd = 1080, qhd = 1440, uhd = 2160
     package var label: String {
         switch self {
         case .automatic: "Screen · pixel-exact"
+        case .fhd: "1080p · 1920×1080"
         case .qhd: "2K · 2560×1440"
         case .uhd: "4K · 3840×2160"
         }

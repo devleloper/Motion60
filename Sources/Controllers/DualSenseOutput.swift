@@ -17,14 +17,14 @@ package enum DualSenseFeedbackMode: String, CaseIterable, Codable, Identifiable,
     package var title: String {
         switch self {
         case .automatic: "Automatic (recommended)"
-        case .exact: "Full effects (USB recommended)"
+        case .exact: "Full effects"
         case .compatible: "Standard effects"
         }
     }
 
-    func usesRawHID(over transport: DualSenseTransport) -> Bool {
-        self == .exact || (self == .automatic && transport == .usb)
-    }
+    /// Every effect over USB and Bluetooth alike, as on the PS5. `exact` stays for settings saved when Automatic
+    /// sent the full effects over USB only.
+    package var usesRawHID: Bool { self != .compatible }
 }
 
 final class DualSenseOutput: @unchecked Sendable {
@@ -71,7 +71,7 @@ final class DualSenseOutput: @unchecked Sendable {
         switch DualSenseHIDDevice.openSingle() {
         case .success(let device):
             onTransport(device.transport)
-            guard mode.usesRawHID(over: device.transport) else {
+            guard mode.usesRawHID else {
                 device.close()
                 log("dualsense: standard feedback selected for \(device.transport.rawValue)")
                 return nil

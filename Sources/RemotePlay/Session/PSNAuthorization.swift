@@ -107,7 +107,11 @@ package struct PSNDevice: Identifiable, Hashable {
                 refreshTask = pending
             }
             defer { if refreshTask?.id == pending.id { refreshTask = nil } }
-            current = try await pending.task.value
+            do { current = try await pending.task.value } catch {
+                // Signing out cancels the request; that is no error to show.
+                guard before == generation else { throw CancellationError() }
+                throw error
+            }
             guard before == generation, authorization != nil else { throw CancellationError() }
             if authorization != current {
                 authorization = current

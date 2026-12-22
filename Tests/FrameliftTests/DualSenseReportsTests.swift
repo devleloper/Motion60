@@ -7,10 +7,9 @@ import Testing
 
 @Suite struct DualSenseReportsTests {
     @Test func automaticFeedbackUsesTheUSBPathWithoutBluetoothPCMStreaming() {
-        #expect(DualSenseFeedbackMode.automatic.usesRawHID(over: .usb))
-        #expect(!DualSenseFeedbackMode.automatic.usesRawHID(over: .bluetooth))
-        #expect(DualSenseFeedbackMode.exact.usesRawHID(over: .bluetooth))
-        #expect(!DualSenseFeedbackMode.compatible.usesRawHID(over: .usb))
+        #expect(DualSenseFeedbackMode.automatic.usesRawHID)
+        #expect(DualSenseFeedbackMode.exact.usesRawHID)
+        #expect(!DualSenseFeedbackMode.compatible.usesRawHID)
     }
 
     @Test func consoleIntensityUsesSeparatePowerReductionNibbles() {

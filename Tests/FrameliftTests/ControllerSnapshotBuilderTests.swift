@@ -85,4 +85,14 @@ struct ControllerSnapshotBuilderTests {
         #expect(snapshot.touches == [ControllerSnapshot.Touch(), ControllerSnapshot.Touch()])
         #expect(!snapshot.motionValid)
     }
+
+    /// GCMotion's axes: X right, Y towards the top edge, Z out of the face. The PS5's: X right, Y out of the face, Z towards the player.
+    @Test func motionAxesReachThePS5InItsOwnFrame() {
+        #expect(ControllerSnapshotBuilder.sdlAxes(1, 0, 0) == SIMD3(1, 0, 0))
+        #expect(ControllerSnapshotBuilder.sdlAxes(0, 0, 1) == SIMD3(0, 1, 0))
+        #expect(ControllerSnapshotBuilder.sdlAxes(0, 1, 0) == SIMD3(0, 0, -1))
+        // Read from a DualSense lying on a table: the PS5 must see it standing on its back, face up.
+        let up = -ControllerSnapshotBuilder.sdlAxes(-0.009, 0.155, -0.984)
+        #expect(up.y > 0.98)
+    }
 }

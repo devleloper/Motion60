@@ -135,19 +135,36 @@ enum SystemReport {
     }
 
     static func defaultAudioOutputName() -> String? {
-        var device = AudioObjectID(kAudioObjectUnknown)
-        var size = UInt32(MemoryLayout<AudioObjectID>.size)
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
-            mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain
-        )
-        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr
-        else { return nil }
         var name: Unmanaged<CFString>?
-        size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
-        address.mSelector = kAudioObjectPropertyName
-        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &name) == noErr, let name else { return nil }
+        guard let device = defaultAudioOutput(), read(kAudioObjectPropertyName, of: device, into: &name), let name else { return nil }
         return name.takeRetainedValue() as String
+    }
+
+    /// How the default output is connected, without its name.
+    static func defaultAudioOutputKind() -> String {
+        var transport: UInt32 = 0
+        guard let device = defaultAudioOutput(), read(kAudioDevicePropertyTransportType, of: device, into: &transport) else { return "unknown" }
+        return switch transport {
+        case kAudioDeviceTransportTypeBuiltIn: "built-in"
+        case kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE: "Bluetooth"
+        case kAudioDeviceTransportTypeHDMI: "HDMI"
+        case kAudioDeviceTransportTypeDisplayPort: "DisplayPort"
+        case kAudioDeviceTransportTypeUSB: "USB"
+        case kAudioDeviceTransportTypeAirPlay: "AirPlay"
+        case kAudioDeviceTransportTypeVirtual, kAudioDeviceTransportTypeAggregate: "virtual"
+        default: "other"
+        }
+    }
+
+    private static func defaultAudioOutput() -> AudioObjectID? {
+        var device = AudioObjectID(kAudioObjectUnknown)
+        return read(kAudioHardwarePropertyDefaultOutputDevice, of: AudioObjectID(kAudioObjectSystemObject), into: &device) ? device : nil
+    }
+
+    private static func read<Value>(_ property: AudioObjectPropertySelector, of object: AudioObjectID, into value: inout Value) -> Bool {
+        var size = UInt32(MemoryLayout<Value>.size)
+        var address = AudioObjectPropertyAddress(mSelector: property, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        return withUnsafeMutablePointer(to: &value) { AudioObjectGetPropertyData(object, &address, 0, nil, &size, $0) } == noErr
     }
 
     static func sysctlString(_ name: String) -> String? {

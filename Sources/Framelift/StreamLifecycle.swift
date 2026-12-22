@@ -93,7 +93,7 @@ struct StreamLifecycle {
     mutating func begin(title: String) -> Bool {
         guard phase == .idle else { return false }
         retriesLeft = SessionRetryPolicy.maxRetries
-        phase = .connecting("Connecting to \(title)…")
+        phase = .connecting(StatusText.connecting(to: title))
         return true
     }
 
@@ -115,7 +115,7 @@ struct StreamLifecycle {
         guard isCurrent(generation), !attemptConnected else { return .none }
         attemptConnected = true
         guard attemptHasVideo else {
-            phase = .connecting("Waiting for video…")
+            phase = .connecting(StatusText.waitingForVideo)
             return .waitForVideo
         }
         phase = .streaming

@@ -74,9 +74,11 @@ struct MotionHistory: Equatable {
         }
     }
     var lastVisiblePoint: Point? { points.last { $0.visible == true } }
-    var meanFPS: Double? {
-        guard !points.isEmpty else { return nil }
-        return points.reduce(0.0) { $0 + $1.displayed } / Double(points.count)
+    /// The seconds in which the game window could be seen.
+    var visibleFPS: [Double] { points.filter { $0.visible != false }.map(\.displayed) }
+    var visibleAverageFPS: Double? {
+        let values = visibleFPS
+        return values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
     }
 
     mutating func append(_ sample: Point, measuredAt: Double, now: Double) {

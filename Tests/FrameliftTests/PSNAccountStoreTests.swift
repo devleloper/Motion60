@@ -108,6 +108,24 @@ import Testing
         } catch is CancellationError {}
         #expect(!store.signedIn && saves == 0)
     }
+
+    /// URLSession reports a cancelled request as an error of its own, which the screens would show.
+    @Test func signingOutTurnsTheRequestsErrorIntoACancellation() async throws {
+        let (refreshStarted, startRefresh) = AsyncStream<Void>.makeStream()
+        let store = PSNAccountStore(authorization: expired, save: { _ in }, clear: {}) { _ in
+            startRefresh.yield()
+            try? await Task.sleep(for: .seconds(10))
+            throw URLError(.cancelled)
+        }
+        let request = Task {
+            defer { startRefresh.finish() }
+            return try await store.accessToken()
+        }
+        var started = refreshStarted.makeAsyncIterator()
+        try #require(await started.next() != nil)
+        try store.signOut()
+        await #expect(throws: CancellationError.self) { try await request.value }
+    }
 }
 
 private actor RefreshCalls {

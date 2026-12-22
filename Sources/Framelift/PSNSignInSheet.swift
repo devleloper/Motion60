@@ -43,7 +43,7 @@ final class BrowserSignInWatcher {
     init() {
         let appURL = NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://example.com")!)
         let id = appURL.flatMap { Bundle(url: $0)?.bundleIdentifier } ?? ""
-        let name = appURL.map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? "your browser"
+        let name = appURL.map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? L("your browser")
         displayName = name
         if Self.safariLike.contains(id) {
             browser = Browser(
@@ -98,7 +98,8 @@ final class BrowserSignInWatcher {
         switch result {
         case .automationDenied:
             denied = true
-            onError("Allow \(AppIdentity.displayName) to control \(browser.name) in System Settings › Privacy & Security › Automation, or copy the address (⌘L, ⌘C).")
+            onError(L("Allow %@ to control %@ in System Settings › Privacy & Security › Automation, or copy the address (⌘L, ⌘C).",
+                      AppIdentity.displayName, browser.name))
         case .failed:
             return
         case .output(let text):
@@ -151,6 +152,7 @@ struct PSNSignInSheet: View {
     @State private var status: String?
     @State private var failed = false
     @State private var embedded = false
+    @State private var webAttempt = 0
     @State private var working = false
     @State private var watcher: BrowserSignInWatcher?
     @State private var authorizationTask: Task<Void, Never>?
@@ -160,31 +162,41 @@ struct PSNSignInSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Image(systemName: "lock.fill").foregroundStyle(.secondary)
-                Text("Sign in with PlayStation").font(.headline)
+                Text(L("Sign in with PlayStation")).slipText(17, .semibold).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(L("Cancel")) { dismiss() }.buttonStyle(SlipSecondaryButtonStyle(height: 34)).focusEffectDisabled()
+                    .keyboardShortcut(.cancelAction)
             }
-            .padding(12)
-            Divider()
+            .padding(.horizontal, 20).padding(.vertical, 14)
             if embedded {
-                PSNWebView { code in fetchAccount(code: code) }
+                // A new page after a failure: the old one has already spent its code.
+                PSNWebView { code in fetchAccount(code: code) }.id(webAttempt)
+                if let status {
+                    Text(status).slipText(14, .medium, failed ? Slip.Palette.red : Slip.Palette.sub).multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 20).padding(.top, 12)
+                }
             } else {
                 browserPanel
             }
-            Divider()
             HStack {
                 Spacer()
-                Button(embedded ? "Use Browser" : "Sign In Here") {
+                Button(embedded ? L("Use the browser") : L("Sign in here")) {
                     embedded.toggle()
-                    if embedded { watcher?.stop() } else { openBrowser() }
+                    if embedded {
+                        watcher?.stop()
+                        status = nil; failed = false
+                    } else {
+                        openBrowser()
+                    }
                 }
-                .buttonStyle(.link)
+                .buttonStyle(SlipLinkButtonStyle()).focusEffectDisabled().disabled(working)
             }
-            .padding(10)
+            .padding(12)
         }
         .frame(width: embedded ? 560 : 480, height: embedded ? 720 : 300)
+        .background(Slip.Palette.ink)
         .onAppear { openBrowser() }
+        .onChange(of: status) { if let status { AccessibilityNotification.Announcement(status).post() } }
         .onDisappear { watcher?.stop(); authorizationTask?.cancel() }
         .onReceive(clipboardPoll) { _ in if !embedded { checkClipboard() } }
     }
@@ -192,9 +204,11 @@ struct PSNSignInSheet: View {
     private var browserPanel: some View {
         VStack(spacing: 14) {
             if working || !failed { ProgressView().controlSize(.large) }
-            Text(status ?? "Continue in \(watcher?.displayName ?? "your browser")").font(.title3.weight(.semibold)).multilineTextAlignment(.center)
-                .foregroundStyle(failed ? Color.red : Color.primary)
-            Button("Reopen Sign-In Page") { openBrowser() }.disabled(working)
+            Text(status ?? L("Continue in %@", watcher?.displayName ?? L("your browser")))
+                .slipText(15, .semibold, failed ? Slip.Palette.red : Slip.Palette.white).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(L("Reopen the sign-in page")) { openBrowser() }.buttonStyle(SlipSecondaryButtonStyle()).focusEffectDisabled()
+                .disabled(working)
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -208,7 +222,7 @@ struct PSNSignInSheet: View {
         lastPasteboardChange = NSPasteboard.general.changeCount
         NSWorkspace.shared.open(PSNSignIn.loginURL)
         if browserWatcher.browser == nil {
-            status = "After signing in, copy the URL from the browser."
+            status = L("After signing in, copy the address from the browser.")
         }
         browserWatcher.start(
             onCode: { fetchAccount(code: $0) },
@@ -233,7 +247,7 @@ struct PSNSignInSheet: View {
         guard !working else { return }
         watcher?.stop()
         working = true; failed = false
-        status = "Reading account ID…"
+        status = L("Reading the account…")
         authorizationTask = Task {
             do {
                 let account = try await PSNSignIn.accountID(code: code)
@@ -241,7 +255,8 @@ struct PSNSignInSheet: View {
                 onAccountID(account)
                 dismiss()
             } catch {
-                status = error.localizedDescription; failed = true; working = false
+                status = SlipMessages.localized(error.localizedDescription); failed = true; working = false
+                if embedded { webAttempt += 1 }
             }
         }
     }

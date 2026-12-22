@@ -17,6 +17,8 @@ final class StreamCoordinator: ObservableObject {
 
     /// Called when the stream fully ends (after teardown). The alert is nil for a user-initiated stop.
     var onEnded: ((UserAlert?) -> Void)?
+    /// The stream ends with an error; its window is still open.
+    var onFailing: (() -> Void)?
     /// Cmd+Shift+O in the stream window, so the app can persist the choice.
     var onOverlayToggled: ((Bool) -> Void)?
 
@@ -41,6 +43,8 @@ final class StreamCoordinator: ObservableObject {
     private var sampleAfter: Double = 0
     /// Settings saved while the before/after comparison shows "before" (Cmd+Shift+B).
     private var compareSaved: StreamSettings?
+    /// The game shows "before". Every switch also restarts the motion history, so its observers see the change.
+    var isComparing: Bool { compareSaved != nil }
     /// Recent seconds with more than 3% packet loss (weak-connection notice, as in chiaki-ng).
     private var lossySeconds: [Bool] = []
     private var lastWeakNotice: UInt64 = 0
@@ -53,6 +57,13 @@ final class StreamCoordinator: ObservableObject {
     private var feedbackGate: FeedbackGate?
     private var audio: AudioOutput?
     @Published private(set) var microphoneRequested = false
+    /// This stream's sound is silenced on the Mac; every stream starts with sound.
+    @Published private(set) var isMuted = false
+    @Published private(set) var isFullscreen = false
+    /// What the in-stream controls have open.
+    let overlay = StreamOverlayModel()
+    /// Makes the in-stream controls; AppModel sets it, so this class needs no view of the app.
+    var makeControls: (() -> NSView)?
     private var microphone: SessionMicrophone?
     private var microphoneTask: Task<Void, Never>?
     private var microphoneRequestID: Int32 = 0
@@ -67,6 +78,8 @@ final class StreamCoordinator: ObservableObject {
     }
 
     var isActive: Bool { lifecycle.isActive }
+    /// What the running stream uses: the settings it connected with, and the live ones as they are now.
+    var runningSettings: StreamSettings? { isActive ? settings : nil }
     var hasPendingRecordings: Bool { isRecording || recordingFinishes.wait(timeout: .now()) == .timedOut }
 
     // MARK: Start / stop
@@ -92,13 +105,19 @@ final class StreamCoordinator: ObservableObject {
             loginParent: NSApp.keyWindow ?? NSApp.mainWindow)
         window.delegate = self
         self.window = window
+        isMuted = false
+        isFullscreen = false
+        overlay.reset()
+        overlay.onHoldChanged = { [weak window] held in window?.controlsHeld = held }
+        overlay.onGraphicsClosed = { [weak window] in window?.releaseFocus() }
+        if let controls = makeControls?() { window.installControls(controls) }
         let engine = PresentationEngine(view: window.presenterView, settings: settings, internet: internetProvider != nil)
         self.engine = engine
         let recording = recordingOutput
         engine.onFramePresented = { buffer, tags, time in recording.video(buffer, tags: tags, at: time) }
         recording.onError = { [weak self] message in
             Self.onMain {
-                self?.reportRecording(message)
+                self?.reportFailure(message)
                 self?.stopRecording()
             }
         }
@@ -146,9 +165,10 @@ final class StreamCoordinator: ObservableObject {
             }
         }
         if settings.generateFrames != next.generateFrames {
-            engine?.showNotice(next.generateFrames ? "Frame generation on" : "Frame generation off", seconds: 2)
+            let text = next.generateFrames ? "Frame generation on" : "Frame generation off"
+            notify(text, L(text), seconds: 2)
         } else if settings.upscaler != next.upscaler {
-            engine?.showNotice("Upscaling · " + next.upscaler.rawValue, seconds: 2)
+            notify("Upscaling: " + next.upscaler.rawValue, L("%@ enhancement", PictureLabels.upscaler(next.upscaler)), seconds: 2)
         }
         if settings.generateFrames != next.generateFrames || settings.upscaler != next.upscaler {
             restartMotionSampling()
@@ -275,7 +295,7 @@ final class StreamCoordinator: ObservableObject {
         switch event {
         case .connectionProgress(let stage):
             let message = switch stage {
-            case 1: "Connecting to PlayStation…"
+            case 1: StatusText.connectingToPlayStation
             case 2: "Contacting your PS5…"
             default: "Connecting through your router…"
             }
@@ -287,17 +307,22 @@ final class StreamCoordinator: ObservableObject {
             case .none: break
             }
         case .loginPinRequired:
-            window?.promptForLoginPin { [weak self] pin in
+            var text = LoginPromptText()
+            text.title = L("PS5 Login Passcode")
+            text.message = L("Enter your PS5 user’s four-digit passcode.")
+            text.signIn = L("Sign In")
+            text.cancel = L("Cancel")
+            window?.promptForLoginPin(text) { [weak self] pin in
                 guard let self, self.lifecycle.isCurrent(generation), let session = self.source else { return }
                 if let pin, !pin.isEmpty { session.submitLoginPin(pin) } else { self.stop() }
             }
         case .microphoneResult(let enabled, let requestID, let code):
             guard requestID == microphoneRequestID, microphoneRequested, enabled else { return }
             if code == 0 {
-                engine?.showNotice("PS5 microphone on", seconds: 3)
+                notify("PS5 microphone on", L("Microphone on"), seconds: 3)
             } else {
                 stopMicrophone()
-                engine?.showNotice("Couldn’t turn on the PS5 microphone", seconds: 5)
+                notify("Couldn’t turn on the PS5 microphone", seconds: 5)
             }
         case .quit(let reason, let message):
             let alert = UserAlert(title: window?.hasShown == true ? "Stream ended" : "Connection failed", message: message)
@@ -353,7 +378,7 @@ final class StreamCoordinator: ObservableObject {
         retryResetWork?.cancel()
         cancelTimeouts()
         Diagnostics.shared.event("transient failure, reconnecting in \(Int(retry.delay)) s (\(retry.wait), \(retry.countText)): \(reason)")
-        engine?.showNotice(retry.status, seconds: max(retry.delay + 3, 6))
+        notify(retry.status, seconds: max(retry.delay + 3, 6))
         window?.dismissLoginPrompt()
         stopMicrophone()
         let old = source
@@ -397,8 +422,10 @@ final class StreamCoordinator: ObservableObject {
         self.source = nil
         self.audio = nil
         self.recorder = nil
+        if alert != nil { onFailing?() }
         window?.close()
         window = nil
+        overlay.reset()
         endDisplayActivity()
 
         Self.offMain({
@@ -487,7 +514,8 @@ final class StreamCoordinator: ObservableObject {
         if let screen = window?.screen {
             log.event("display \(screen.localizedName) \(DisplayInfo.hzText(Double(screen.maximumFramesPerSecond))) Hz frame=\(screen.frame)")
         }
-        log.event("audio output \(SystemReport.defaultAudioOutputName() ?? "unknown")")
+        // The kind only: AirPods carry their owner's name.
+        log.event("audio output \(SystemReport.defaultAudioOutputKind())")
     }
 
     /// Once a second: measured video bitrate and transport stats into Telemetry and the trace.
@@ -555,7 +583,7 @@ final class StreamCoordinator: ObservableObject {
         lastWeakNotice = now
         lossySeconds.removeAll()
         Diagnostics.shared.event("weak connection notice")
-        engine?.showNotice("Unstable connection. Lower the bitrate in Settings or use a wired connection.", seconds: 6)
+        notify("Unstable connection. Lower the bitrate in Settings or use a wired connection.", seconds: 6)
     }
 
     private static func describe(_ event: SessionEvent) -> String {
@@ -611,10 +639,57 @@ final class StreamCoordinator: ObservableObject {
 extension StreamCoordinator: StreamWindowDelegate {
     func streamWindowRequestedLeave() { stop() }
 
+    func streamWindowPressedEscape() {
+        guard let window else { return }
+        if window.controlsVisible, overlay.stepBack() { return }
+        window.setControlsVisible(!window.controlsVisible)
+    }
+
+    func streamWindowControlsChanged(visible: Bool) {
+        guard !visible else {
+            overlay.visible = true
+            return
+        }
+        // What is left of a notice moves to the picture, so a long one can still be read.
+        guard let notice = overlay.controlsHidden(), let text = notice.pictureText else { return }
+        let left = notice.until.timeIntervalSinceNow
+        if left > 1 { engine?.showNotice(text, seconds: left) }
+    }
+
+    func streamWindowFullscreenChanged(_ fullscreen: Bool) {
+        isFullscreen = fullscreen
+        if overlay.visible { overlay.show(fullscreen ? L("Full screen") : L("Windowed mode")) }
+    }
+
+    /// One place for a notice: above the controls in the app's language while they are up, otherwise in the picture,
+    /// whose bitmap font has Latin letters only.
+    private func notify(_ pictureText: String, _ text: String? = nil, detail: String? = nil, seconds: Double) {
+        if overlay.visible {
+            overlay.show(text ?? SlipMessages.localized(pictureText), detail: detail, pictureText: pictureText, seconds: seconds)
+        } else {
+            engine?.showNotice(pictureText, seconds: seconds)
+        }
+    }
+
+    func hideControls() { window?.setControlsVisible(false) }
+
+    /// Brings the running stream to the front ("Continue" on Home).
+    func showStreamWindow() { window?.focus() }
+
+    func toggleFullscreen() { window?.toggleFullscreen() }
+
+    func toggleMute() {
+        guard isActive else { return }
+        isMuted.toggle()
+        audio?.setMuted(isMuted)
+        let text = isMuted ? "Audio muted" : "Audio on"
+        notify(text, L(text), seconds: 2)
+    }
+
     func toggleMicrophone() {
         if microphoneRequested {
             stopMicrophone()
-            engine?.showNotice("PS5 microphone off", seconds: 3)
+            notify("PS5 microphone off", L("Microphone off"), seconds: 3)
             return
         }
         guard phase == .streaming, let source else { return }
@@ -628,7 +703,8 @@ extension StreamCoordinator: StreamWindowDelegate {
             self.microphoneTask = nil
             guard allowed else {
                 self.stopMicrophone()
-                self.engine?.showNotice("Allow microphone access in System Settings › Privacy & Security", seconds: 7)
+                self.notify("Allow microphone access in System Settings, Privacy and Security",
+                            L("Allow microphone access in System Settings › Privacy & Security"), seconds: 7)
                 return
             }
             let capture = SessionMicrophone()
@@ -637,14 +713,14 @@ extension StreamCoordinator: StreamWindowDelegate {
                     Task { @MainActor in
                         guard let self, self.microphoneRequestID == requestID else { return }
                         self.stopMicrophone()
-                        self.engine?.showNotice("Microphone changed. Turn it on again to resume voice chat.", seconds: 6)
+                        self.notify("Microphone changed. Turn it on again to resume voice chat.", seconds: 6)
                     }
                 }
                 self.microphone = capture
                 source.setMicrophone(enabled: true, requestID: requestID)
             } catch {
                 self.stopMicrophone()
-                self.engine?.showNotice("Couldn’t open the Mac’s microphone", seconds: 5)
+                self.notify("Couldn’t open the Mac’s microphone", seconds: 5)
             }
         }
     }
@@ -675,11 +751,11 @@ extension StreamCoordinator: StreamWindowDelegate {
         if let saved = compareSaved {
             compareSaved = nil
             settings = settings.withComparedPicture(from: saved)
-            engine.showNotice("After · " + AppIdentity.displayName, seconds: 2)
+            notify("After: " + AppIdentity.displayName, L("After · processed picture"), seconds: 2)
         } else {
             compareSaved = settings
             settings = settings.comparisonBefore
-            engine.showNotice("Before · source stream (⇧⌘B to return)", seconds: 2)
+            notify("Before: source stream (Cmd+Shift+B to return)", L("Before · source stream"), detail: L("⇧⌘B to return"), seconds: 2)
         }
         restartMotionSampling()
         engine.update(settings: settings)
@@ -690,6 +766,8 @@ extension StreamCoordinator: StreamWindowDelegate {
         latencyProbe?.toggle()  // nil unless debug logs are on
     }
 
+    func dismissRecordingMessage() { recordingMessage = nil }
+
     func toggleRecording() {
         if isRecording { stopRecording(); return }
         guard phase == .streaming else { return }
@@ -698,7 +776,7 @@ extension StreamCoordinator: StreamWindowDelegate {
         recordingOutput.start(url: VideoRecording.root.appendingPathComponent(name))
         isRecording = true
         recordingMessage = nil
-        engine?.showNotice("Recording started", seconds: 2)
+        notify("Recording started", L("Recording"), seconds: 2)
     }
 
     private func stopRecording() {
@@ -712,8 +790,8 @@ extension StreamCoordinator: StreamWindowDelegate {
             Self.onMain {
                 guard let self, generation == self.recordingGeneration else { return }
                 switch result {
-                case .success(let url): self.reportRecording("Saved \(url.lastPathComponent)")
-                case .failure(let error): self.reportRecording(error.localizedDescription)
+                case .success(let url): self.reportSaved(url, notice: "Recording saved")
+                case .failure(let error): self.reportFailure(error.localizedDescription)
                 }
             }
         }
@@ -726,15 +804,20 @@ extension StreamCoordinator: StreamWindowDelegate {
         Task {
             let result = await BridgeInterop.run { Result { try output.screenshot(to: url) } }
             switch result {
-            case .success: reportRecording("Saved \(url.lastPathComponent)")
-            case .failure(let error): reportRecording(error.localizedDescription)
+            case .success: reportSaved(url, notice: "Screenshot saved")
+            case .failure(let error): reportFailure(error.localizedDescription)
             }
         }
     }
 
-    private func reportRecording(_ message: String) {
+    private func reportFailure(_ message: String) {
         recordingMessage = message
-        engine?.showNotice(message.hasPrefix("Saved ") ? "Saved in " + AppIdentity.recordingsFolderName : message, seconds: 5)
+        notify(message, seconds: 5)
+    }
+
+    private func reportSaved(_ url: URL, notice: String) {
+        recordingMessage = "Saved \(url.lastPathComponent)"
+        notify("Saved in " + AppIdentity.recordingsFolderName, L(notice), detail: AppIdentity.recordingsFolderName, seconds: 5)
     }
 
     private static func mediaName() -> String {

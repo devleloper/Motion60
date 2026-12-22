@@ -30,6 +30,7 @@ package final class AudioOutput: @unchecked Sendable {
     // Owned by `queue`.
     private var engine: AVAudioEngine?
     private var sourceNode: AVAudioSourceNode?
+    private var muted = false
     private var configObserver: NSObjectProtocol?
     private var deviceListener: AudioObjectPropertyListenerBlock?
 
@@ -54,6 +55,14 @@ package final class AudioOutput: @unchecked Sendable {
     package func stop() {
         guard wantRunning.exchange(false, ordering: .acquiringAndReleasing) else { return }
         queue.async { self.teardownLocked(removeDeviceListener: true) }
+    }
+
+    /// Any thread. Silences the output without touching buffering or sync, so unmuting is immediate.
+    package func setMuted(_ muted: Bool) {
+        queue.async {
+            self.muted = muted
+            self.engine?.mainMixerNode.outputVolume = muted ? 0 : 1
+        }
     }
 
     /// Any thread. Never blocks; drops the chunk if the ring is full (only possible while the engine is down).
@@ -157,6 +166,7 @@ package final class AudioOutput: @unchecked Sendable {
             self?.scheduleRestart(reason: "configuration change")
         }
 
+        if muted { engine.mainMixerNode.outputVolume = 0 }
         ring.flushForStart() // consumer is not running: safe to move the read index
         engine.prepare()
         // Kept even if start fails, so the next teardown stops and detaches it.

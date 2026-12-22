@@ -46,6 +46,7 @@ let package = Package(name: "Portable", platforms: [.macOS("26.0")], targets: [
         ("RemotePlay/Shared/Contracts", "package enum UpscaleMethod", "package final class Telemetry"),
         ("RemotePlay/Shared/Contracts", "package struct ControllerSnapshot", "package protocol ControllerSink"),
         ("RemotePlay/Shared/Contracts", "package struct PercentileWindow", "package final class GPUTiming"),
+        ("RemotePlay/Shared/Contracts", "package enum ControllerEffectIntensity", "package enum ControllerFeedbackEvent"),
         ("Controllers/ControllerSnapshotBuilder", "package enum TouchpadMode", None),
         ("Controllers/DualSenseReports", "enum DualSenseTransport", "enum DualSenseReports"),
         ("Controllers/DualSenseOutput", "package enum DualSenseFeedbackMode", "final class DualSenseOutput"),

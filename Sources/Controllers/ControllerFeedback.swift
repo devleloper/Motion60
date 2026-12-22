@@ -26,8 +26,14 @@ final class ControllerFeedback: @unchecked Sendable {
     private var dualSense: DualSenseOutput?
     /// Exact mode: a trigger write failed, so triggers use GameController (haptics stay on HID).
     private var hidTriggersFailed = false
-    private var hapticIntensity: ControllerEffectIntensity = .strong
-    private var triggerIntensity: ControllerEffectIntensity = .strong
+    /// The console's settings, sent with the stream.
+    private var consoleHapticIntensity: ControllerEffectIntensity = .strong
+    private var consoleTriggerIntensity: ControllerEffectIntensity = .strong
+    /// The user's settings on this Mac; `.strong` leaves the console's as they are.
+    private var userHapticIntensity: ControllerEffectIntensity = .strong
+    private var userTriggerIntensity: ControllerEffectIntensity = .strong
+    private var hapticIntensity: ControllerEffectIntensity { consoleHapticIntensity.limited(by: userHapticIntensity) }
+    private var triggerIntensity: ControllerEffectIntensity { consoleTriggerIntensity.limited(by: userTriggerIntensity) }
     private var rumble: (l: Float, r: Float) = (0, 0)
     private var hapticLevel: (l: Float, r: Float) = (0, 0)
     /// Last trigger effect from the console. GameController ignores trigger modes while the app is
@@ -36,6 +42,9 @@ final class ControllerFeedback: @unchecked Sendable {
     private var lastHapticsHostTime: UInt64 = 0
 
     deinit { timer?.cancel() }
+
+    /// Whether a DualSense that should get the full effects gets the standard ones. Set once, before the first controller.
+    var onFallback: (@Sendable (Bool) -> Void)?
 
     /// How feedback reaches the controller, for the session trace. Any thread.
     var summary: String { summaryLock.withLock { _summary } }
@@ -73,6 +82,7 @@ final class ControllerFeedback: @unchecked Sendable {
             dualSense?.close(clearFeedback: clearFeedback, wait: closeWait)
             dualSense = nil
             setSummary("none")
+            onFallback?(false)
             haptics?.set(left: 0, right: 0)
             haptics?.shutdown()
             haptics = nil
@@ -90,6 +100,18 @@ final class ControllerFeedback: @unchecked Sendable {
         queue.asyncAfter(deadline: .now() + Self.activationReapplySeconds) { [weak self] in self?.applyLastTriggers(force: true) }
     }
 
+    /// Any thread. The user's limits on vibration and trigger resistance.
+    func setUserIntensity(haptic: ControllerEffectIntensity, trigger: ControllerEffectIntensity) {
+        queue.async { [self] in
+            guard haptic != userHapticIntensity || trigger != userTriggerIntensity else { return }
+            userHapticIntensity = haptic
+            userTriggerIntensity = trigger
+            dualSense?.setIntensity(haptic: hapticIntensity, trigger: triggerIntensity)
+            updateHaptics()
+            applyLastTriggers(force: true)
+        }
+    }
+
     // MARK: Console feedback
 
     /// Any thread. Applied in order on the feedback queue, together with `resetForNextStream`.
@@ -97,11 +119,11 @@ final class ControllerFeedback: @unchecked Sendable {
         queue.async { [self] in
             switch feedback {
             case let .hapticIntensity(intensity):
-                hapticIntensity = intensity
+                consoleHapticIntensity = intensity
                 dualSense?.setIntensity(haptic: hapticIntensity, trigger: triggerIntensity)
                 updateHaptics()
             case let .triggerIntensity(intensity):
-                triggerIntensity = intensity
+                consoleTriggerIntensity = intensity
                 dualSense?.setIntensity(haptic: hapticIntensity, trigger: triggerIntensity)
                 applyLastTriggers(force: true)
             case let .rumble(l, r):
@@ -123,9 +145,9 @@ final class ControllerFeedback: @unchecked Sendable {
     /// stats for the stream trace (nil without HID).
     func resetForNextStream() -> String? {
         queue.sync { [self] in
-            hapticIntensity = .strong
-            triggerIntensity = .strong
-            dualSense?.setIntensity(haptic: .strong, trigger: .strong)
+            consoleHapticIntensity = .strong
+            consoleTriggerIntensity = .strong
+            dualSense?.setIntensity(haptic: hapticIntensity, trigger: triggerIntensity)
             lastTriggers = nil
             rumble = (0, 0)
             hapticLevel = (0, 0)
@@ -236,7 +258,8 @@ final class ControllerFeedback: @unchecked Sendable {
     private func openDualSense(mode: DualSenseFeedbackMode) -> DualSenseTransport? {
         var transport: DualSenseTransport?
         guard let output = DualSenseOutput.open(mode: mode, onTransport: { transport = $0 }, log: { Diagnostics.shared.event($0) }) else {
-            useCompatibleFeedback(reason: mode == .exact ? "HID unavailable" : "setting")
+            useCompatibleFeedback(reason: mode.usesRawHID ? "HID unavailable" : "setting")
+            onFallback?(mode.usesRawHID)
             return transport
         }
         output.onTriggerFailure = { [weak self, weak output] in
@@ -254,6 +277,7 @@ final class ControllerFeedback: @unchecked Sendable {
                 output.close(clearFeedback: false, wait: 0)
                 self.dualSense = nil
                 self.useCompatibleFeedback(reason: "HID writes failing")
+                self.onFallback?(true)
                 self.applyLastTriggers(force: true)
             }
         }
@@ -267,6 +291,7 @@ final class ControllerFeedback: @unchecked Sendable {
         dualSense = output
         haptics = nil
         setSummary(output.summary)
+        onFallback?(false)
         Diagnostics.shared.event("dualsense feedback: \(output.summary)")
         return transport
     }

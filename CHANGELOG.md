@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Changed: Liquid Glass on every screen, a sidebar attached to the window's edge, larger window corners, fewer and larger texts, 7 settings sections instead of 10. The app icon is the S alone.
+- Changed: a DualSense starts with the PS5's own behaviour: every effect over USB and Bluetooth, touches and swipes. Saved settings stay; "Same as on the PS5" on the Controller screen applies the new defaults.
+- Changed: tabs, switches, sliders and the blue buttons are glass, the lines between rows are grey, and the sidebar is wider.
+- Added: a PS profile screen (⌘5) with the PlayStation account and its consoles, which used to be under Settings › Network.
+- Fixed: the turned controller on the Controller screen no longer sinks into the floor.
+- Fixed: the controller's motion axes. The picture and the PS5 took the axis out of the pad's face for the one towards the player.
+- Added: reflections of the 3D models in the floor and a slow motion of the pair on Home. It stops with Reduce Motion, behind other windows and during a game.
 - Changed: pairing keys are sealed with this Mac's Secure Enclave, and keys an earlier version left unencrypted are sealed at the first launch. Sealed keys can be read only on the Mac that saved them: after Migration Assistant or a restore to another Mac, remove the console and pair it again. Pairing needs a usable Secure Enclave, which virtual machines don't have.
 
 ## Motion60 1.4.1 - 2026-12-21

@@ -78,7 +78,7 @@ struct ControllerSnapshotBuilder {
         s.r2 = triggers.r2
         if let (primary, secondary) = pad.touchpads {
             let touches = [touch(slot: 0, primary), touch(slot: 1, secondary)]
-            // Click only (default): some games act on a touch alone (chiaki-ng #894).
+            // Click only: some games act on a touch alone (chiaki-ng #894).
             if touchpadMode == .touchAndClick { s.touches = touches }
         }
         return s
@@ -113,9 +113,10 @@ struct ControllerSnapshotBuilder {
 
     private static func trigger(_ v: Float) -> UInt8 { UInt8(min(max(v, 0), 1) * 255) }
 
-    /// GameController → SDL sensor convention (X right, Y up, Z towards the player; gyro rad/s
-    /// right-handed about those axes; accel in g). GCMotion reports gravity pointing down, so a pad at
-    /// rest reads ≈ (0, -1, 0); SDL and the PS5 expect the reaction, ≈ (0, +1, 0), hence the negation.
+    /// GameController → SDL sensor convention (gyro rad/s, right-handed; accel in g). GCMotion's axes are fixed to the
+    /// pad like a phone's: X right, Y towards the top edge, Z out of the face; a DualSense lying on a table reads
+    /// ≈ (0, 0, -1). SDL and the PS5 use X right, Y out of the face, Z towards the player, and expect the
+    /// reaction to gravity, ≈ (0, +1, 0), hence the negation.
     static func sdlMotion(_ m: GCMotion) -> (gyro: SIMD3<Float>, accel: SIMD3<Float>) {
         let a: GCAcceleration
         if m.hasGravityAndUserAcceleration {
@@ -126,11 +127,11 @@ struct ControllerSnapshotBuilder {
         } else {
             a = m.acceleration
         }
-        let accel = SIMD3<Float>(Float(-a.x), Float(-a.y), Float(-a.z))
         let r = m.rotationRate
-        let gyro = m.hasRotationRate ? SIMD3<Float>(Float(r.x), Float(r.y), Float(r.z)) : .zero
-        return (gyro, accel)
+        return (m.hasRotationRate ? sdlAxes(r.x, r.y, r.z) : .zero, -sdlAxes(a.x, a.y, a.z))
     }
+
+    static func sdlAxes(_ x: Double, _ y: Double, _ z: Double) -> SIMD3<Float> { SIMD3(Float(x), Float(z), Float(-y)) }
 }
 
 /// Whether finger positions on the DualSense touchpad are sent to the PS5 (the click always is).

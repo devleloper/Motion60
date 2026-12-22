@@ -6,13 +6,17 @@ import Controllers
 import Presentation
 import RemotePlay
 
-/// A failure the user has to read and dismiss, presented by the console list through `AppModel.errorAlert`.
+/// A failure the user has to read and dismiss. Home shows connection failures itself; the main window shows the rest
+/// as an alert.
 /// In-stream problems use the stream's notices, form mistakes stay in their sheet, and a failed log export
 /// is reported next to its save panel, which can be open while the main window is closed.
 struct UserAlert: Identifiable, Equatable {
+    enum Kind: Equatable { case connection, notice }
+
     let id = UUID()
     var title: String
     var message: String
+    var kind = Kind.connection
 }
 
 @MainActor
@@ -40,7 +44,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var discovered: [DiscoveredConsole] = []
     @Published private(set) var isDiscovering = false
     @Published private(set) var displays: [DisplayInfo] = []
-    /// Wake / wait-for-boot progress shown in the console list.
+    /// Wake and wait-for-boot progress, shown on Home.
     @Published private(set) var busyMessage: String?
     @Published var errorAlert: UserAlert?
     @Published private(set) var profileSelection: ConnectionProfile
@@ -48,18 +52,31 @@ final class AppModel: ObservableObject {
     /// How this Mac reaches the console, refreshed with the connection profile: finding it takes
     /// configd and Wi-Fi IPC, too slow for every Settings render.
     @Published private(set) var localConnectionName = "Unknown"
+    /// A search has finished since launch, so "not found" is an answer and not a guess.
+    @Published private(set) var searchedOnce = false
+    /// The console Home shows; the first paired one until another is chosen.
+    @Published private(set) var selectedConsoleID: String? = RememberedConsole.load()
+    /// The last connection asked for, for "Try again".
+    private enum Route { case local, internet(deviceID: String), wake }
+    private var lastAttempt: (console: PairedConsole, route: Route)?
+    /// The current stream has shown a picture, so "connecting" now means reconnecting.
+    private var streamShown = false
 
     let consoles = ConsoleStore.shared
     let input: InputManager
     let psn = PSNAccountStore()
     let coordinator: StreamCoordinator
+    /// Brings the main window forward with a screen, and a section of Settings, open. The main window sets it, for the
+    /// controls in the stream's window, which is outside SwiftUI's scenes.
+    var showMainWindow: ((MainScreen, SettingsSection?) -> Void)?
     private let store = SettingsStore()
     /// What `store` holds: `settings` and `inputSettings` are written into it as they change.
-    /// Published because the console list shows "Restore Last Settings" from `hasLastSettings`.
+    /// Published because the console list shows "Restore last picture settings" from `hasLastSettings`.
     @Published private var saved: SavedSettings
     private var busyGeneration = 0
     private var screenObserver: NSObjectProtocol?
     private var coordinatorChanges: AnyCancellable?
+    private var streamShownChanges: AnyCancellable?
 
     private init() {
         let saved = store.load()
@@ -75,18 +92,32 @@ final class AppModel: ObservableObject {
         settings = saved.settings(for: profile, preserving: saved.inUse)
         coordinator = StreamCoordinator(input: input)
         coordinator.onOverlayToggled = { [weak self] visible in self?.settings.showOverlay = visible }
+        // Only the main window shows why a stream failed, so it comes back before the stream's window goes.
+        coordinator.onFailing = { [weak self] in
+            let isOpen = NSApp.windows.contains { $0.identifier?.rawValue.hasPrefix("main") == true && $0.isVisible }
+            if !isOpen { self?.showMainWindow?(.home, nil) }
+        }
         coordinator.onEnded = { [weak self] alert in
+            self?.streamShown = false
             if let alert { self?.errorAlert = alert }
             self?.refreshConnectionProfile()
         }
         // Menu commands and Settings read these through this model. The rest of the coordinator, such as
         // the once-a-second motion history, is observed only by the views that show it.
-        coordinatorChanges = Publishers.Merge3(
+        coordinatorChanges = Publishers.Merge4(
             coordinator.$phase.removeDuplicates().map { _ in },
             coordinator.$isRecording.removeDuplicates().map { _ in },
-            coordinator.$microphoneRequested.removeDuplicates().map { _ in }
+            coordinator.$microphoneRequested.removeDuplicates().map { _ in },
+            coordinator.$isMuted.removeDuplicates().map { _ in }
         )
         .sink { [weak self] in self?.objectWillChange.send() }
+        streamShownChanges = coordinator.$phase.sink { [weak self] phase in
+            if phase == .streaming { self?.streamShown = true }
+        }
+        coordinator.makeControls = { [weak self] in
+            guard let self else { return NSView() }
+            return StreamOverlayView.hosted(model: self)
+        }
         refreshDisplays()
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -109,7 +140,8 @@ final class AppModel: ObservableObject {
         guard !sealed else { return }
         errorAlert = .init(
             title: "Pairing keys aren't encrypted",
-            message: "Keys saved by an earlier version couldn't be sealed with this Mac's Secure Enclave and are still stored unencrypted. \(AppIdentity.displayName) tries again at the next launch.")
+            message: "Keys saved by an earlier version couldn't be sealed with this Mac's Secure Enclave and are still stored unencrypted. \(AppIdentity.displayName) tries again at the next launch.",
+            kind: .notice)
     }
 
     /// Cmd+Q while streaming: stop the session cleanly (so the PS5 sees a disconnect) before exiting.
@@ -177,12 +209,12 @@ final class AppModel: ObservableObject {
     }
 
     var localConsoleRoute: ConsoleRoute {
-        guard let console = consoles.consoles.first, let found = match(console) else { return .unknown }
+        guard let console = currentConsole, let found = match(console) else { return .unknown }
         return SystemReport.consoleLink(host: found.address)
     }
 
     var recommendedProfile: ConnectionProfile {
-        guard let console = consoles.consoles.first else { return .wifi }
+        guard let console = currentConsole else { return .wifi }
         let host = match(console)?.address ?? console.host
         return .detected(route: SystemReport.consoleLink(host: host))
     }
@@ -225,7 +257,7 @@ final class AppModel: ObservableObject {
         store.save(saved)
     }
 
-    /// The settings a stream from `console` starts with, kept for "Restore Last Settings".
+    /// The settings a stream from `console` starts with, kept for "Restore last picture settings".
     private func rememberLastSettings(_ console: PairedConsole) {
         saved.lastUsed[console.id] = SettingsStore.sanitized(settings)
         store.save(saved)
@@ -233,6 +265,8 @@ final class AppModel: ObservableObject {
 
     func connectOverInternet(_ console: PairedConsole, deviceID: String) {
         guard !coordinator.isActive else { return }
+        errorAlert = nil
+        lastAttempt = (console, .internet(deviceID: deviceID))
         guard let credentials = credentials(for: console) else { return }
         guard let deviceIDBytes = Self.deviceIDBytes(hex: deviceID) else {
             errorAlert = .init(title: "Choose a PS5", message: "Refresh the console list and choose your PS5 again.")
@@ -263,12 +297,6 @@ final class AppModel: ObservableObject {
         return bytes
     }
 
-    /// Name of the display the stream will use, for the console list footer.
-    var targetDisplayLabel: String {
-        if let id = effectiveSettings.targetDisplayID, let display = displays.first(where: { $0.id == id }) { return display.label }
-        return "This window's screen"
-    }
-
     // MARK: Discovery
 
     func discover() async {
@@ -276,9 +304,60 @@ final class AppModel: ObservableObject {
         isDiscovering = true
         defer { isDiscovering = false }
         discovered = await ConsoleDiscovery.discover(timeout: 2)
+        searchedOnce = true
         adoptDiscoveredAddresses()
         refreshConnectionProfile()
     }
+
+    // MARK: Home
+
+    var currentConsole: PairedConsole? {
+        consoles.consoles.first { $0.id == selectedConsoleID } ?? consoles.consoles.first
+    }
+
+    func selectConsole(_ console: PairedConsole) {
+        // A failure and its "Try again" belong to the console they happened with.
+        if lastAttempt?.console.id != console.id {
+            lastAttempt = nil
+            clearFailure()
+        }
+        selectedConsoleID = console.id
+        RememberedConsole.save(console.id)
+        refreshConnectionProfile()
+    }
+
+    func clearFailure() {
+        if errorAlert?.kind == .connection { errorAlert = nil }
+    }
+
+    var homeState: HomeState {
+        let console = currentConsole
+        return HomeState(.init(
+            hasConsole: console != nil, standby: console.flatMap { match($0)?.standby }, searching: isDiscovering,
+            searchedOnce: searchedOnce, busyMessage: busyMessage, phase: coordinator.phase, streamShown: streamShown, alert: errorAlert))
+    }
+
+    /// "Try again" repeats the attempt that failed, over the same route.
+    func retryConnection() {
+        errorAlert = nil
+        if let attempt = lastAttempt, consoles.consoles.contains(where: { $0.id == attempt.console.id }) {
+            switch attempt.route {
+            case .local: Task { await connect(attempt.console) }
+            case .internet(let device): connectOverInternet(attempt.console, deviceID: device)
+            case .wake: Task { await wake(attempt.console) }
+            }
+        } else if let console = currentConsole {
+            Task { await connect(console) }
+        }
+    }
+
+    /// Stops whatever is starting: the search and wake before a stream, or the stream itself.
+    func cancelConnection() {
+        cancelPendingConnection()
+        coordinator.stop()
+    }
+
+    var isBusy: Bool { coordinator.isActive || busyMessage != nil }
 
     /// The PS5's DHCP address can change; follow it when the console's id matches a paired one.
     private func adoptDiscoveredAddresses() {
@@ -307,10 +386,12 @@ final class AppModel: ObservableObject {
 
     func wake(_ console: PairedConsole) async {
         guard busyMessage == nil, !coordinator.isActive else { return }
+        errorAlert = nil
+        lastAttempt = (console, .wake)
         busyGeneration += 1
         let attempt = busyGeneration
         guard let credentials = credentials(for: console) else { return }
-        busyMessage = "Waking \(console.nickname)…"
+        busyMessage = StatusText.waking(console.nickname)
         defer { if attempt == busyGeneration { busyMessage = nil } }
         let awake = await ConsoleDiscovery.wake(host: console.host, credentials: credentials)
         guard attempt == busyGeneration else { return }
@@ -325,14 +406,17 @@ final class AppModel: ObservableObject {
 
     func connect(_ console: PairedConsole) async {
         guard !coordinator.isActive, busyMessage == nil else { return }
+        errorAlert = nil
+        lastAttempt = (console, .local)
         busyGeneration += 1
         let attempt = busyGeneration
         guard let credentials = credentials(for: console) else { return }
-        busyMessage = "Checking \(console.nickname)…"
+        busyMessage = StatusText.checking(console.nickname)
         defer { if attempt == busyGeneration { busyMessage = nil } }
         let foundConsoles = await ConsoleDiscovery.discover(timeout: 2)
         guard attempt == busyGeneration else { return }
         discovered = foundConsoles
+        searchedOnce = true
         adoptDiscoveredAddresses()
         var console = console
         console.host = match(console)?.address ?? console.host
@@ -343,7 +427,7 @@ final class AppModel: ObservableObject {
 
         let standby = match(console)?.standby
         if standby != false {
-            busyMessage = "Waking \(console.nickname)…"
+            busyMessage = StatusText.waking(console.nickname)
             let sent = await ConsoleDiscovery.wake(host: console.host, credentials: credentials)
             guard attempt == busyGeneration else { return }
             guard sent else {
@@ -376,7 +460,7 @@ final class AppModel: ObservableObject {
     private func waitUntilAwake(_ console: PairedConsole, attempt: Int) async -> Bool {
         for poll in 1...15 {
             guard attempt == busyGeneration else { return false }
-            busyMessage = "Waiting for \(console.nickname) to power on… (\(poll * 2) s)"
+            busyMessage = StatusText.waitingForPower(console.nickname, seconds: poll * 2)
             let foundConsoles = await ConsoleDiscovery.discover(timeout: 2)
             guard attempt == busyGeneration else { return false }
             discovered = foundConsoles

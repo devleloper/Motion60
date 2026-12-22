@@ -8,6 +8,7 @@ import Testing
 private let context = RedactionContext(
     homePath: "/Users/jdoe",
     userName: "jdoe",
+    fullName: "Jane Smith",
     macNames: ["Jane's MacBook Pro", "Janes-MacBook-Pro", "Janes-MacBook-Pro.local"],
     psnOnlineID: "CoolGamer_42",
     psnAccountID: "AbCdEfGhIjK=",
@@ -92,6 +93,10 @@ struct RedactionTests {
             consoles: [.init(nickname: "PS5", host: "10.0.0.2", id: "001122334455")])
         let r = LogRedactor(context: generic)
         #expect(r.redactLine("The PS5 refused the connection") == "The PS5 refused the connection")
+    }
+
+    @Test func deviceNamedAfterItsOwner() {
+        #expect(redact("display Jane Smith's TV, pad of Smith, smith=1") == "display <user>'s TV, pad of <user>, smith=1")
     }
 
     @Test func macName() {

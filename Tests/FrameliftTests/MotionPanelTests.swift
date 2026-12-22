@@ -76,12 +76,12 @@ struct MotionPanelTests {
     @Test func staleTelemetryNeverAppearsAsLivePerformance() {
         var log = MotionHistory()
         log.append(point(), measuredAt: 2, now: 3)
-        #expect(log.meanFPS == nil)
+        #expect(log.visibleAverageFPS == nil)
         log.append(point(), measuredAt: 4, now: 4.2)
         log.append(point(22, generated: 1), measuredAt: 4, now: 4.3)
-        #expect(log.points.count == 1 && log.meanFPS == 60)
+        #expect(log.points.count == 1 && log.visibleAverageFPS == 60)
         log.append(point(32, generated: 2), measuredAt: 12, now: 12.3)
-        #expect(log.points.count == 1 && log.meanFPS == 32)
+        #expect(log.points.count == 1 && log.visibleAverageFPS == 32)
         #expect(log.advice == .warming)
     }
 
@@ -144,7 +144,7 @@ struct MotionPanelTests {
     @Test func boundedReportPreservesRealGeneratedSplitAndCSVFormat() {
         var log = MotionHistory()
         for i in 1...85 { log.append(point(59, generated: 29), measuredAt: Double(i), now: Double(i) + 0.1) }
-        #expect(log.points.count == 60 && log.meanFPS == 59)
+        #expect(log.points.count == 60 && log.visibleAverageFPS == 59)
         let csv = log.csv.split(separator: "\n")
         #expect(csv.count == 61)
         #expect(csv.allSatisfy { $0.split(separator: ",", omittingEmptySubsequences: false).count == 20 })

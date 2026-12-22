@@ -16,7 +16,7 @@ struct SavedSettings: Codable, Equatable {
     var active: ConnectionProfile = .custom
     /// By `ConnectionProfile.rawValue`; never `.automatic`, which resolves to another profile.
     var profiles: [String: StreamSettings] = [:]
-    /// "Restore Last Settings", by console id.
+    /// "Restore last picture settings", by console id.
     var lastUsed: [String: StreamSettings] = [:]
     /// The controller's options are the same on every network, so profiles don't carry them.
     var input = InputSettings()
@@ -51,7 +51,7 @@ struct SavedSettings: Codable, Equatable {
         return profile == .custom ? current : profile.defaults(preserving: current)
     }
 
-    /// "Restore Last Settings" for a console, with `current`'s screen options.
+    /// "Restore last picture settings" for a console, with `current`'s screen options.
     func lastSettings(for consoleID: String, preserving current: StreamSettings) -> StreamSettings? {
         lastUsed[consoleID]?.keepingScreenOptions(of: current)
     }
@@ -115,7 +115,7 @@ struct SettingsStore {
         saved.profiles = saved.profiles.mapValues(applyingLegacyPlayback)
         saved.lastUsed = saved.lastUsed.mapValues(applyingLegacyPlayback)
         saved.input = InputSettings(
-            touchpad: defaults.string(forKey: DefaultsKey.touchpad).flatMap(TouchpadMode.init(rawValue:)) ?? .clickOnly,
+            touchpad: defaults.string(forKey: DefaultsKey.touchpad).flatMap(TouchpadMode.init(rawValue:)) ?? .touchAndClick,
             feedback: defaults.string(forKey: DefaultsKey.dualSenseFeedback).flatMap(DualSenseFeedbackMode.init(rawValue:)) ?? .automatic,
             mapping: decoded(ControllerMapping.self, forKey: DefaultsKey.controllerMapping) ?? ControllerMapping())
         return saved

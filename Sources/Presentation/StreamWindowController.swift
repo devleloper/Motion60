@@ -7,8 +7,14 @@ import SwiftUI
 
 @MainActor
 package protocol StreamWindowDelegate: AnyObject {
-    /// Esc / Cmd+Shift+Q / window closed by the user.
+    /// Cmd+Shift+Q / window closed by the user, and Esc when the window has no controls.
     func streamWindowRequestedLeave()
+    /// Esc: show the stream controls, or close what they have open.
+    func streamWindowPressedEscape()
+    /// The controls appeared or left; while they are away their view isn't in the window at all.
+    func streamWindowControlsChanged(visible: Bool)
+    /// The window finished entering or leaving full screen, by any route.
+    func streamWindowFullscreenChanged(_ fullscreen: Bool)
     func streamWindowToggledOverlay(_ visible: Bool)
     /// Cmd+Shift+L: arm/disarm the latency probe (the user presses Options).
     func streamWindowToggledLatencyProbe()
@@ -16,10 +22,59 @@ package protocol StreamWindowDelegate: AnyObject {
     func streamWindowToggledCompare()
 }
 
+extension StreamWindowDelegate {
+    package func streamWindowPressedEscape() { streamWindowRequestedLeave() }
+    package func streamWindowControlsChanged(visible: Bool) {}
+    package func streamWindowFullscreenChanged(_ fullscreen: Bool) {}
+}
+
+/// The passcode question in the app's language, which this module doesn't know.
+package struct LoginPromptText {
+    package var title = "PS5 Login Passcode"
+    package var message = "Enter your PS5 user’s four-digit passcode."
+    package var signIn = "Sign In"
+    package var cancel = "Cancel"
+    package init() {}
+}
+
 /// Fullscreen windows need key status for shortcuts.
 private final class StreamWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+}
+
+/// Holds the controls and takes clicks only while they are shown: they stay in the window for the length of their
+/// fade, and a click then belongs to the picture.
+final class ControlsHost: NSView {
+    var acceptsClicks = false
+    override func hitTest(_ point: NSPoint) -> NSView? { acceptsClicks ? super.hitTest(point) : nil }
+    override func resizeSubviews(withOldSize oldSize: NSSize) { subviews.forEach { $0.frame = bounds } }
+
+    /// Tab: to the first control, then from one to the next. The hosting view itself takes no focus, and the
+    /// window's own key loop doesn't reach a view that was added later.
+    func moveFocus(backward: Bool) {
+        guard let window, let content = subviews.first else { return }
+        // SwiftUI links its key views forwards only, so the order is collected first. The hosting view loses its link to
+        // them when a page has taken the toolbar's place and left again.
+        var stops: [NSView] = []
+        var next = content.nextValidKeyView ?? firstKeyView(in: content)
+        while let view = next, view !== content, view.isDescendant(of: self), !stops.contains(view), stops.count < 100 {
+            stops.append(view)
+            next = view.nextValidKeyView
+        }
+        guard !stops.isEmpty else { return }
+        let current = (window.firstResponder as? NSView).flatMap(stops.firstIndex)
+        let target = current.map { ($0 + (backward ? stops.count - 1 : 1)) % stops.count } ?? (backward ? stops.count - 1 : 0)
+        window.makeFirstResponder(stops[target])
+    }
+
+    private func firstKeyView(in view: NSView) -> NSView? {
+        for child in view.subviews {
+            if child.canBecomeKeyView { return child }
+            if let found = firstKeyView(in: child) { return found }
+        }
+        return nil
+    }
 }
 
 @MainActor
@@ -45,6 +100,16 @@ package final class StreamWindowController: NSObject, NSWindowDelegate {
     private let refreshMatcher = DisplayRefreshMatcher()
     /// Debug logs on: the latency probe (Cmd+Shift+L) is available.
     private let debugTools: Bool
+
+    /// Drawn above the picture while shown and removed from the window otherwise, so play keeps the
+    /// presenter's layer alone in the window and the direct display path stays possible.
+    private var controlsView: ControlsHost?
+    package private(set) var controlsVisible = false
+    /// Keeps the controls up: an open panel, the pointer over them, keyboard focus in them or VoiceOver.
+    package var controlsHeld = false { didSet { if controlsHeld != oldValue { scheduleControlsHide() } } }
+    private var controlsHide: DispatchWorkItem?
+    private var lastPointer: NSPoint?
+    static let controlsHideDelay: TimeInterval = 3
 
     package init(settings: StreamSettings, title: String, debugTools: Bool, loginParent: NSWindow?) {
         self.loginParent = loginParent
@@ -73,8 +138,11 @@ package final class StreamWindowController: NSObject, NSWindowDelegate {
         window.title = title
         window.isReleasedWhenClosed = false
         window.backgroundColor = .black
+        // The game's window and its alerts stay dark in both appearances of the app.
+        window.appearance = NSAppearance(named: .darkAqua)
         window.collectionBehavior = [.fullScreenPrimary, .managed]
         window.contentAspectRatio = NSSize(width: 16, height: 9)
+        window.contentMinSize = NSSize(width: 854, height: 480)  // room for the controls
         window.tabbingMode = .disallowed
         window.delegate = self
 
@@ -143,6 +211,106 @@ package final class StreamWindowController: NSObject, NSWindowDelegate {
         window.close()
     }
 
+    // MARK: Controls
+
+    package func installControls(_ view: NSView) {
+        let host = ControlsHost(frame: view.frame)
+        host.addSubview(view)
+        controlsView = host
+        window.acceptsMouseMovedEvents = true
+    }
+
+    package var isFullscreen: Bool { window.styleMask.contains(.fullScreen) }
+
+    package func toggleFullscreen() {
+        guard hasShown, !closingProgrammatically else { return }
+        window.toggleFullScreen(nil)
+    }
+
+    /// Brings a running stream back in front of the main window.
+    package func focus() {
+        guard hasShown, !closingProgrammatically else { return }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+    }
+
+    package func setControlsVisible(_ visible: Bool) {
+        guard let controlsView, let container = window.contentView, hasShown, !closingProgrammatically || !visible else { return }
+        if visible {
+            guard !controlsVisible else { return scheduleControlsHide() }
+            controlsVisible = true
+            controlsView.acceptsClicks = true
+            scheduleControlsHide()
+            showCursor()
+            if controlsView.superview == nil {
+                controlsView.frame = container.bounds
+                controlsView.autoresizingMask = [.width, .height]
+                controlsView.alphaValue = 0
+                container.addSubview(controlsView, positioned: .above, relativeTo: presenterView)
+            }
+            fadeControls(to: 1) {}
+        } else {
+            controlsHide?.cancel()
+            guard controlsVisible else { return }
+            controlsVisible = false
+            controlsView.acceptsClicks = false
+            controlsHeld = false
+            if window.isKeyWindow { hideCursor() }
+            window.makeFirstResponder(nil)
+            fadeControls(to: 0) { [weak self] in
+                guard let self, !self.controlsVisible else { return }
+                self.controlsView?.removeFromSuperview()
+            }
+        }
+        delegate?.streamWindowControlsChanged(visible: visible)
+    }
+
+    /// Before a part of the controls that has the keyboard focus goes away. SwiftUI would hand the focus to the toolbar,
+    /// and the controls would then stay up over the game.
+    package func releaseFocus() { window.makeFirstResponder(nil) }
+
+    private func fadeControls(to alpha: CGFloat, then finished: @escaping @MainActor () -> Void) {
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.1 : 0.2
+            controlsView?.animator().alphaValue = alpha
+        } completionHandler: {
+            MainActor.assumeIsolated(finished)
+        }
+    }
+
+    private func scheduleControlsHide() {
+        controlsHide?.cancel()
+        guard controlsVisible, !controlsHeld, !NSWorkspace.shared.isVoiceOverEnabled else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            // Hiding would also hide the cursor over the open menu.
+            if self.trackingMenu { self.scheduleControlsHide() } else { self.setControlsVisible(false) }
+        }
+        controlsHide = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.controlsHideDelay, execute: work)
+    }
+
+    /// Mouse events are observed, never swallowed. A deliberate move or a click shows the controls.
+    private func pointerEvent(_ event: NSEvent) {
+        guard controlsView != nil else { return }
+        if event.type == .leftMouseDown {
+            // With the controls up, their view decides what a click on the picture does.
+            guard !controlsVisible, event.locationInWindow.y < window.contentLayoutRect.maxY else { return }
+            // After this event has gone to the picture: shown now, the controls would get the same click and close again.
+            DispatchQueue.main.async { [weak self] in self?.setControlsVisible(true) }
+            return
+        }
+        let point = event.locationInWindow
+        defer { lastPointer = point }
+        guard let last = lastPointer else { return }
+        if controlsVisible {
+            scheduleControlsHide()
+        } else if hypot(point.x - last.x, point.y - last.y) > 3 {
+            setControlsVisible(true)
+        }
+    }
+
     // MARK: Cursor (balanced hide/unhide)
 
     private func hideCursor() {
@@ -160,7 +328,7 @@ package final class StreamWindowController: NSObject, NSWindowDelegate {
     // MARK: Login prompt
 
     /// The PSN login passcode (4 digits) the console asks for when the user has one set.
-    package func promptForLoginPin(completion: @escaping (String?) -> Void) {
+    package func promptForLoginPin(_ text: LoginPromptText = LoginPromptText(), completion: @escaping (String?) -> Void) {
         guard loginPrompt == nil, !closingProgrammatically else { return }
         let parent =
             hasShown
@@ -172,12 +340,12 @@ package final class StreamWindowController: NSObject, NSWindowDelegate {
         }
         showCursor()
         let alert = NSAlert()
-        alert.messageText = "PS5 Login Passcode"
-        alert.informativeText = "Enter your PS5 user’s four-digit passcode."
+        alert.messageText = text.title
+        alert.informativeText = text.message
         let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 200, height: 24))
         alert.accessoryView = field
-        alert.addButton(withTitle: "Sign In")
-        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: text.signIn)
+        alert.addButton(withTitle: text.cancel)
         alert.window.initialFirstResponder = field
         loginPrompt = alert.window
         loginPromptParent = parent
@@ -185,7 +353,7 @@ package final class StreamWindowController: NSObject, NSWindowDelegate {
         alert.beginSheetModal(for: parent) { [weak self] response in
             self?.loginPrompt = nil
             self?.loginPromptParent = nil
-            if let self, self.hasShown, !self.closingProgrammatically { self.hideCursor() }
+            if let self, self.hasShown, !self.closingProgrammatically, !self.controlsVisible { self.hideCursor() }
             completion(response == .alertFirstButtonReturn ? field.stringValue : nil)
         }
     }
@@ -208,8 +376,12 @@ package final class StreamWindowController: NSObject, NSWindowDelegate {
                 MainActor.assumeIsolated { self?.trackingMenu = false }
             }
         ]
-        eventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+        eventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .mouseMoved, .leftMouseDown]) { [weak self] event in
             guard let self, !self.trackingMenu, event.window === self.window, self.window.attachedSheet == nil else { return event }
+            guard event.type == .keyDown else {
+                self.pointerEvent(event)
+                return event
+            }
             return self.route(event)
         }
     }
@@ -218,10 +390,17 @@ package final class StreamWindowController: NSObject, NSWindowDelegate {
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let key = event.charactersIgnoringModifiers?.lowercased()
         if event.keyCode == 53, mods.subtracting([.function, .numericPad]).isEmpty {
-            delegate?.streamWindowRequestedLeave()
+            // A held key repeats, and this is a toggle.
+            if !event.isARepeat { delegate?.streamWindowPressedEscape() }
             return nil
         }
-        // Intercept the system Log Out shortcut while streaming.
+        if event.keyCode == 48, mods.subtracting(.shift).isEmpty, let controlsView {
+            setControlsVisible(true)
+            // Controls that were just added have their key views after the next layout.
+            DispatchQueue.main.async { controlsView.moveFocus(backward: mods.contains(.shift)) }
+            return nil
+        }
+        // The system's Log Out, which ended the stream in earlier versions: it still does, and never logs out during a game.
         if key == "q", mods == [.command, .shift] {
             delegate?.streamWindowRequestedLeave()
             return nil
@@ -253,17 +432,25 @@ package final class StreamWindowController: NSObject, NSWindowDelegate {
         menuObservers.forEach { NotificationCenter.default.removeObserver($0) }
         menuObservers.removeAll()
         trackingMenu = false
+        controlsHide?.cancel()
+        controlsView?.removeFromSuperview()
+        controlsView = nil
+        controlsVisible = false
         showCursor()
     }
 
     // MARK: NSWindowDelegate
 
+    package func windowDidEnterFullScreen(_ notification: Notification) {
+        if !closingProgrammatically { delegate?.streamWindowFullscreenChanged(true) }
+    }
+
     package func windowDidExitFullScreen(_ notification: Notification) {
-        if closingProgrammatically { finishClose() }
+        if closingProgrammatically { finishClose() } else { delegate?.streamWindowFullscreenChanged(false) }
     }
 
     package func windowDidBecomeKey(_ notification: Notification) {
-        if !closingProgrammatically { hideCursor() }
+        if !closingProgrammatically, !controlsVisible { hideCursor() }
     }
 
     package func windowDidResignKey(_ notification: Notification) { showCursor() }

@@ -84,11 +84,13 @@ let package = Package(
         .executableTarget(
             name: "Framelift",
             dependencies: ["RemotePlay", "Presentation", "Controllers", "Benchmarks"],
-            resources: [.copy("DualSensePairing.usdz")],
+            resources: [.copy("SlipstreamAssets")],
             swiftSettings: [.swiftLanguageMode(.v5)],
             linkerSettings: [
                 .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"]),
                 .linkedFramework("AVFoundation"),
+                .linkedFramework("SceneKit"),
+                .linkedFramework("ServiceManagement"),
             ]
         ),
         .target(

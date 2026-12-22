@@ -32,17 +32,4 @@ struct ControllerSetupTests {
             Issue.record("Canceled removal reached Bluetooth work: \(error)")
         }
     }
-
-    @Test func pairingDemoFlashesAfterHoldingBothButtons() {
-        #expect(DualSensePairingDemo.loopTime(-1) == 0)
-        #expect(DualSensePairingDemo.loopTime(5.5) == 0)
-        #expect(DualSensePairingDemo.press(at: 0) == (create: 0, ps: 0))
-        #expect(DualSensePairingDemo.press(at: 0.7) == (create: 1, ps: 0))
-        #expect(DualSensePairingDemo.press(at: 1.2) == (create: 1, ps: 1))
-        #expect(!DualSensePairingDemo.lightFlashes(at: 4.19))
-        #expect(DualSensePairingDemo.lightFlashes(at: DualSensePairingDemo.heldPose))
-        #expect(!DualSensePairingDemo.lightFlashes(at: 4.42))
-        #expect(DualSensePairingDemo.lightFlashes(at: 4.52))
-        #expect(DualSensePairingDemo.press(at: 5.15) == (create: 0, ps: 0))
-    }
 }

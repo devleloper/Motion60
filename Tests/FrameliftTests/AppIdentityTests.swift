@@ -25,7 +25,6 @@ struct AppIdentityTests {
         #expect(DefaultsKey.psnClientDeviceID == "framelift.psnClientDeviceID")
         #expect(DefaultsKey.recordVideo == "framelift.recordVideo.v1")
         #expect(DefaultsKey.debugLogs == "framelift.debugLogs.v1")
-        #expect(DefaultsKey.hideCableTip == "framelift.hideCableTip")
         #expect(DefaultsKey.lastController == "framelift.lastController.v1")
         #expect(DefaultsKey.controllerMapping == "framelift.controllerMapping.v1")
         #expect(DefaultsKey.dualSenseFeedback == "framelift.dualsenseFeedback.v1")

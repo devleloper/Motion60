@@ -6,15 +6,6 @@ enum ConnectionProfile: String, Codable, CaseIterable, Identifiable {
     case automatic, wifi, ethernet, internet, custom
 
     var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .automatic: "Auto (recommended)"
-        case .wifi: "Wi-Fi"
-        case .ethernet: "Ethernet"
-        case .internet: "Away from home"
-        case .custom: "Custom profile"
-        }
-    }
 
     var recommendedBitrate: UInt32 {
         switch self {

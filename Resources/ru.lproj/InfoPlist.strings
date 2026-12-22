@@ -1,0 +1,4 @@
+"NSAppleEventsUsageDescription" = "Slipstream читает адрес текущей вкладки браузера, чтобы автоматически завершить вход в PlayStation.";
+"NSBluetoothAlwaysUsageDescription" = "Bluetooth нужен, чтобы найти и подключить геймпад DualSense.";
+"NSLocalNetworkUsageDescription" = "Slipstream находит PS5 в локальной сети и получает от неё трансляцию игры.";
+"NSMicrophoneUsageDescription" = "Когда микрофон включён в Slipstream, звук передаётся в голосовой чат PS5.";

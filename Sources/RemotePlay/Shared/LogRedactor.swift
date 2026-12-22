@@ -13,6 +13,7 @@ package struct RedactionContext: Sendable {
 
     var homePath: String
     var userName: String
+    var fullName = ""
     var macNames: [String] = []
     var psnOnlineID: String?
     var psnAccountID: String?
@@ -28,6 +29,7 @@ package struct RedactionContext: Sendable {
         return RedactionContext(
             homePath: NSHomeDirectory(),
             userName: NSUserName(),
+            fullName: NSFullUserName(),
             macNames: macNames,
             psnOnlineID: psnOnlineID,
             psnAccountID: psnAccountID,
@@ -70,6 +72,7 @@ package final class LogRedactor {
         for (i, console) in context.consoles.enumerated() {
             pairs += [(console.nickname, "<console-\(i + 1)>"), (console.host, "<console-\(i + 1)>"), (console.id, "<console-id-\(i + 1)>")]
         }
+        pairs.append((context.fullName, "<user>"))
         pairs += context.macNames.map { ($0, "<mac>") }
         var seen = Set<String>()
         literals = pairs
@@ -79,6 +82,9 @@ package final class LogRedactor {
             }
             .sorted { $0.0.count > $1.0.count }
             .map { value, token in (Self.wholeWord(value), { _ in token }) }
+        // Devices are often named after their owner: "Jane's AirPods". As written only: "Max" is a name, "max" a log word.
+        literals += context.fullName.components(separatedBy: " ").filter { $0.count >= 3 }
+            .map { (Self.wholeWord($0, ignoringCase: false), { _ in "<user>" }) }
     }
 
     /// Redacts each line of `text`.
@@ -150,8 +156,8 @@ package final class LogRedactor {
     }
 
     /// Case-insensitive literal match not touching other word characters.
-    private static func wholeWord(_ value: String) -> NSRegularExpression {
-        regex("(?i)(?<![\\w])" + NSRegularExpression.escapedPattern(for: value) + "(?![\\w])")
+    private static func wholeWord(_ value: String, ignoringCase: Bool = true) -> NSRegularExpression {
+        regex((ignoringCase ? "(?i)" : "") + "(?<![\\w])" + NSRegularExpression.escapedPattern(for: value) + "(?![\\w])")
     }
 
     /// Replaces each match with `transform(matchText)`; nil keeps the match.

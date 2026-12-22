@@ -6,16 +6,22 @@ ROOT="${0:A:h:h}"
 cd "$ROOT"
 CONFIG=release
 INSTALL=0
+# The file name only: the installer, the release workflow and copies already in use expect Motion60.app.
+NAME=Motion60
 for arg in "$@"; do
   case "$arg" in
     --debug) CONFIG=debug ;;
     --install) INSTALL=1 ;;
-    *) print -u2 -- "Usage: scripts/bundle_app.sh [--debug] [--install]"; exit 2 ;;
+    --name=*) NAME="${arg#--name=}" ;;
+    *) print -u2 -- "Usage: scripts/bundle_app.sh [--debug] [--install] [--name=Motion60]"; exit 2 ;;
   esac
 done
+[[ "$NAME" =~ '^[A-Za-z0-9-]+$' ]] || { print -u2 -- "The name may contain letters, digits and hyphens only."; exit 2; }
 [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] || { print -u2 -- "Motion60 must be built on an Apple Silicon Mac."; exit 1; }
 [[ -d build/chiaki-dist/lib && -d build/chiaki-dist/include/openssl ]] || { print -u2 -- "Dependencies are missing. Run scripts/install.sh --build-only."; exit 1; }
-[[ -s Resources/AppIcon.icns ]] || { print -u2 -- "Resources/AppIcon.icns is missing."; exit 1; }
+for icon in Resources/AppIcon.icon/icon.json Resources/AppIcon.icns; do
+  [[ -s "$icon" ]] || { print -u2 -- "$icon is missing."; exit 1; }
+done
 xcrun swift build -c "$CONFIG" --arch arm64 --product Framelift
 BIN_DIR="$(xcrun swift build -c "$CONFIG" --arch arm64 --show-bin-path)"
 [[ -x "$BIN_DIR/Framelift" ]] || { print -u2 -- "Built executable not found: $BIN_DIR/Framelift"; exit 1; }
@@ -31,12 +37,30 @@ if [[ "$CONFIG" == release ]]; then
   strip -S "$APP/Contents/MacOS/Framelift"
 fi
 cp Resources/Info.plist "$APP/Contents/Info.plist"
-cp Resources/AppIcon.icns "$APP/Contents/Resources/"
+if xcrun --find actool >/dev/null 2>&1; then
+  # The Icon Composer document becomes Assets.car (Liquid Glass, dark, tinted, clear) and a flat AppIcon.icns.
+  # The path is absolute because actool may resolve a relative one against another folder.
+  xcrun actool "$ROOT/Resources/AppIcon.icon" --compile "$APP/Contents/Resources" --app-icon AppIcon \
+    --platform macosx --target-device mac --minimum-deployment-target 26.0 \
+    --output-partial-info-plist "$STAGE/icon.plist" --output-format human-readable-text --errors --warnings >&2
+  # actool also succeeds when it finds no icon of that name.
+  for icon in Assets.car AppIcon.icns; do
+    [[ -s "$APP/Contents/Resources/$icon" ]] || { print -u2 -- "actool did not make $icon."; exit 1; }
+  done
+else
+  # The Command Line Tools have no actool: use the flat icon exported from the same document.
+  print -u2 -- "actool needs the full Xcode; the app gets the flat icon without Liquid Glass."
+  cp Resources/AppIcon.icns "$APP/Contents/Resources/"
+fi
+cp -R Resources/ru.lproj Resources/en.lproj "$APP/Contents/Resources/"
 cp LICENSE THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/"
 cp -R licenses "$APP/Contents/Resources/"
 # One SwiftPM resource bundle per target that has resources; the app looks them up in Contents/Resources.
 cp -R "$BIN_DIR"/Framelift_*.bundle "$APP/Contents/Resources/"
-for resource in Framelift_Presentation.bundle/Contents/Resources/Shaders Framelift_Framelift.bundle/Contents/Resources/DualSensePairing.usdz; do
+SLIPSTREAM=Framelift_Framelift.bundle/Contents/Resources/SlipstreamAssets
+for resource in Framelift_Presentation.bundle/Contents/Resources/Shaders \
+  $SLIPSTREAM/Models/Console.usdz $SLIPSTREAM/Models/Gamepad.usdz $SLIPSTREAM/Models/Console.jpg $SLIPSTREAM/Icons/Brand.svg $SLIPSTREAM/Images/pad.jpg $SLIPSTREAM/Images/phase_light.png $SLIPSTREAM/Images/phase_dark.png $SLIPSTREAM/Images/pad_light.png $SLIPSTREAM/Models/Console_light.png \
+  $SLIPSTREAM/ru.lproj/Localizable.strings $SLIPSTREAM/en.lproj/Localizable.strings; do
   [[ -e "$APP/Contents/Resources/$resource" ]] || { print -u2 -- "Resource missing from the app: $resource"; exit 1; }
 done
 printf 'APPL????' > "$APP/Contents/PkgInfo"
@@ -53,7 +77,7 @@ plutil -lint "$APP/Contents/Info.plist" >/dev/null
 # runtime and its entitlements (microphone, Apple Events), none of which this script sets up.
 codesign --force --sign "${MOTION60_SIGN_IDENTITY:--}" --entitlements Resources/Framelift.entitlements "$APP"
 codesign --verify --deep --strict "$APP"
-FINAL="$ROOT/dist/Motion60.app"
+FINAL="$ROOT/dist/$NAME.app"
 [[ ! -L "$FINAL" ]] || { print -u2 -- "Refusing to replace a symbolic link: $FINAL"; exit 1; }
 rm -rf "$FINAL"
 mv "$APP" "$FINAL"

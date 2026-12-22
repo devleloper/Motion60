@@ -10,16 +10,63 @@ package struct InputSettings: Codable, Equatable, Sendable {
     package var touchpad: TouchpadMode
     package var feedback: DualSenseFeedbackMode
     package var mapping: ControllerMapping
+    /// Limits on the console's effects; `.strong` passes them through unchanged.
+    package var vibration: ControllerEffectIntensity = .strong { didSet { if vibration != .off { lastVibration = vibration } } }
+    package var triggers: ControllerEffectIntensity = .strong { didSet { if triggers != .off { lastTriggers = triggers } } }
+    /// The strengths to return to when an effect is switched on again.
+    package private(set) var lastVibration = ControllerEffectIntensity.strong
+    package private(set) var lastTriggers = ControllerEffectIntensity.strong
 
-    package init(touchpad: TouchpadMode = .clickOnly, feedback: DualSenseFeedbackMode = .automatic, mapping: ControllerMapping = ControllerMapping()) {
+    package var vibrationOn: Bool {
+        get { vibration != .off }
+        set { vibration = newValue ? lastVibration : .off }
+    }
+    package var triggersOn: Bool {
+        get { triggers != .off }
+        set { triggers = newValue ? lastTriggers : .off }
+    }
+
+    /// The defaults behave like a DualSense connected to the PS5 itself: every effect at full strength, touches and swipes, the usual buttons.
+    package init(touchpad: TouchpadMode = .touchAndClick, feedback: DualSenseFeedbackMode = .automatic, mapping: ControllerMapping = ControllerMapping()) {
         self.touchpad = touchpad
         self.feedback = feedback
         self.mapping = mapping
+    }
+
+    /// Whether the controller behaves like one connected to the PS5 itself.
+    package var matchesConsole: Bool {
+        touchpad == .touchAndClick && feedback != .compatible && !(mapping.enabled && ControllerMapping.sources.contains { mapping[$0] != $0 }) && vibration == .strong && triggers == .strong
+    }
+
+    /// The defaults again. The user's own button layout stays saved, only switched off.
+    package mutating func matchConsole() {
+        var mapping = mapping
+        mapping.enabled = false
+        self = InputSettings(mapping: mapping)
+    }
+
+    /// Missing effect limits keep their defaults, so settings saved before they existed still decode.
+    package init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        touchpad = try c.decode(TouchpadMode.self, forKey: .touchpad)
+        feedback = try c.decode(DualSenseFeedbackMode.self, forKey: .feedback)
+        mapping = try c.decode(ControllerMapping.self, forKey: .mapping)
+        vibration = (try? c.decodeIfPresent(ControllerEffectIntensity.self, forKey: .vibration)) ?? .strong
+        triggers = (try? c.decodeIfPresent(ControllerEffectIntensity.self, forKey: .triggers)) ?? .strong
+        func last(_ level: ControllerEffectIntensity, _ key: CodingKeys) -> ControllerEffectIntensity {
+            guard level == .off else { return level }
+            let saved = (try? c.decodeIfPresent(ControllerEffectIntensity.self, forKey: key)) ?? .strong
+            return saved == .off ? .strong : saved
+        }
+        lastVibration = last(vibration, .lastVibration)
+        lastTriggers = last(triggers, .lastTriggers)
     }
 }
 
 package final class InputManager: ObservableObject, @unchecked Sendable {
     @Published package private(set) var controllerStatus: ControllerStatus?
+    /// The full effects were asked for, but this DualSense gets the standard ones.
+    @Published package private(set) var usesFallbackEffects = false
     package var controllerName: String? { controllerStatus?.connected?.name }
 
     package var sink: ControllerSink? {
@@ -28,6 +75,11 @@ package final class InputManager: ObservableObject, @unchecked Sendable {
     }
 
     static let tickHz: Double = 200
+    /// Ticks between battery readings: 15 s.
+    private static let batteryTicks = 3000
+
+    /// What the settings screen's 3D controller shows. Written from the tick only while a view observes it.
+    package let mirror = ControllerMirror()
 
     private let sinkLock = NSLock()
     private var _sink: ControllerSink?
@@ -50,10 +102,16 @@ package final class InputManager: ObservableObject, @unchecked Sendable {
     /// Reset whenever the controller changes or input stops.
     private var snapshotBuilder = ControllerSnapshotBuilder()
     private var inputSettings: InputSettings
+    private var ticksToBattery = 0
+    private var battery: ControllerBattery?
 
     package init(settings: InputSettings) {
         inputSettings = settings
         snapshotBuilder.touchpadMode = settings.touchpad
+        feedback.setUserIntensity(haptic: settings.vibration, trigger: settings.triggers)
+        feedback.onFallback = { [weak self] fallback in
+            DispatchQueue.main.async { if self?.usesFallbackEffects != fallback { self?.usesFallbackEffects = fallback } }
+        }
     }
 
     deinit { timer?.cancel() }
@@ -144,6 +202,8 @@ package final class InputManager: ObservableObject, @unchecked Sendable {
     }
 
     private func publishController(_ connected: ControllerIdentity?) {
+        let transport = connected == nil ? nil : controllerTransport?.rawValue
+        let battery = connected == nil ? nil : battery
         let connection =
             connected == nil
             ? nil
@@ -151,7 +211,8 @@ package final class InputManager: ObservableObject, @unchecked Sendable {
         DispatchQueue.main.async {
             let last = self.controllerStatus?.lastConnected ?? ControllerIdentity.stored()
             if let connected, connected != last { connected.save() }
-            let status = ControllerStatus(connected: connected, lastConnected: connected ?? last, connectionDetail: connection)
+            let status = ControllerStatus(connected: connected, lastConnected: connected ?? last, connectionDetail: connection,
+                                          transport: transport, battery: battery)
             if self.controllerStatus != status { self.controllerStatus = status }
         }
     }
@@ -237,6 +298,8 @@ package final class InputManager: ObservableObject, @unchecked Sendable {
         sendIfChanged()
         attachedFeedbackMode = inputSettings.feedback
         controllerTransport = feedback.attach(c, mode: attachedFeedbackMode)
+        battery = ControllerBattery(c.battery)
+        ticksToBattery = Self.batteryTicks
         publishController(ControllerIdentity(name: c.vendorName ?? c.productCategory, kind: kind(of: c)))
     }
 
@@ -246,7 +309,23 @@ package final class InputManager: ObservableObject, @unchecked Sendable {
         if let motion = c.motion, motion.sensorsRequireManualActivation { motion.sensorsActive = false }
         controller = nil
         controllerTransport = nil
+        battery = nil
+        mirror.clear()
         snapshotBuilder.reset()
+    }
+
+    private func refreshBattery() {
+        ticksToBattery -= 1
+        guard ticksToBattery <= 0, let controller else { return }
+        ticksToBattery = Self.batteryTicks
+        let reading = ControllerBattery(controller.battery)
+        guard reading != battery else { return }
+        battery = reading
+        DispatchQueue.main.async {
+            guard var status = self.controllerStatus, status.connected != nil else { return }
+            status.battery = reading
+            self.controllerStatus = status
+        }
     }
 
     // MARK: Snapshot building
@@ -300,6 +379,11 @@ package final class InputManager: ObservableObject, @unchecked Sendable {
         addMotion(into: &s)
         // Keepalive: always send on the tick, even when nothing changed.
         send(s, force: true)
+        // After the send, so neither can delay the packet.
+        if mirror.isObserved, let controller, let pad = controller.extendedGamepad {
+            mirror.publish(PadReading(pad), gyro: s.gyro, accel: s.accel, hasMotion: s.motionValid && controller.motion?.hasRotationRate == true)
+        }
+        refreshBattery()
     }
 
     // MARK: Feedback
@@ -337,6 +421,7 @@ package final class InputManager: ObservableObject, @unchecked Sendable {
             if mappingChanged { send(ControllerSnapshot(), force: true) }
             inputSettings = settings
             snapshotBuilder.touchpadMode = settings.touchpad
+            feedback.setUserIntensity(haptic: settings.vibration, trigger: settings.triggers)
             if mappingChanged {
                 snapshotBuilder.resetTriggerFilter()
                 sendIfChanged()

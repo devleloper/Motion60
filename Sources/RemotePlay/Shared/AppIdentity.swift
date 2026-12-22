@@ -4,7 +4,7 @@ import Foundation
 
 package enum AppIdentity {
     /// Windows, menus, notices, messages and reports.
-    package static let displayName = "Motion60"
+    package static let displayName = "Slipstream"
     /// os_log and signpost subsystem.
     package static let logSubsystem = "local.motion60.ps5"
 
@@ -46,7 +46,6 @@ package enum DefaultsKey {
     static let psnClientDeviceID = "framelift.psnClientDeviceID"
     package static let recordVideo = "framelift.recordVideo.v1"
     package static let debugLogs = "framelift.debugLogs.v1"
-    package static let hideCableTip = "framelift.hideCableTip"
     package static let lastController = "framelift.lastController.v1"
 
     // Where earlier versions kept what `settings` holds now; read once, by SettingsStore.migrated().

@@ -6,8 +6,8 @@ import CoreGraphics
 package struct DisplayInfo: Identifiable, Hashable {
     /// CGDirectDisplayID
     package var id: UInt32
-    var name: String
-    var refreshHz: Double
+    package var name: String
+    package var refreshHz: Double
     package var isBuiltIn: Bool
 }
 
