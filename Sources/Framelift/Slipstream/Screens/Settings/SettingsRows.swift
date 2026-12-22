@@ -21,7 +21,7 @@ struct SettingsMore<Rows: View>: View {
             }
             .buttonStyle(SlipLinkButtonStyle()).focusEffectDisabled()
             .accessibilityValue(open ? L("Shown") : L("Hidden"))
-            .padding(.leading, -8).padding(.top, 14).padding(.bottom, 6)
+            .padding(.leading, -8).padding(.top, 8).padding(.bottom, 6)
             if open { SlipRows { rows }.transition(.opacity) }
         }
     }
@@ -29,6 +29,9 @@ struct SettingsMore<Rows: View>: View {
 
 /// A slider on the right of its title.
 struct SettingsSliderRow: View {
+    /// Both fit the narrowest window beside the longest title, so the sliders of a pane line up.
+    static let width: CGFloat = 176
+    static let valueWidth: CGFloat = 84
     let title: String
     var help: SlipHelp? = nil
     @Binding var value: Double
@@ -37,9 +40,8 @@ struct SettingsSliderRow: View {
     let text: String
 
     var body: some View {
-        SlipRow(title: title, help: help, trailingInset: 0) {
-            SlipSlider(label: title, value: $value, range: range, step: step, text: text, width: 200, valueWidth: 85, valueColor: Slip.Palette.white)
-                .frame(maxWidth: 285)
+        SlipRow(title: title, help: help) {
+            SlipSlider(label: title, value: $value, range: range, step: step, text: text, width: Self.width, valueWidth: Self.valueWidth, valueColor: Slip.Palette.white)
         }
     }
 }

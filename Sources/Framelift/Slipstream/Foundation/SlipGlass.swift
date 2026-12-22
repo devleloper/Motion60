@@ -30,12 +30,11 @@ private struct SlipGlassSurface<S: InsettableShape>: ViewModifier {
 private struct SlipCard: ViewModifier {
     @Environment(\.pixelLength) private var pixel
     @Environment(\.colorSchemeContrast) private var contrast
-    let horizontal: CGFloat
     let vertical: CGFloat
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: Slip.Radius.panel, style: .continuous)
-        content.background {
+        content.padding(.horizontal, 16).padding(.vertical, vertical).background {
             shape.fill(Slip.Palette.card)
                 .overlay {
                     if contrast == .increased {
@@ -44,7 +43,6 @@ private struct SlipCard: ViewModifier {
                         shape.strokeBorder(LinearGradient(colors: [Slip.Palette.line, Slip.Palette.line.opacity(0.35)], startPoint: .top, endPoint: .bottom), lineWidth: pixel)
                     }
                 }
-                .padding(.horizontal, -horizontal).padding(.vertical, -vertical)
         }
     }
 }
@@ -201,10 +199,8 @@ extension View {
         environment(\.slipOnGlass, true).background(Slip.Palette.shade.opacity(0.6)).presentationBackground(.regularMaterial)
     }
 
-    /// A group of rows or controls on the page. The glass reaches a little past them, so they keep their place.
-    func slipCard(horizontal: CGFloat = 14, vertical: CGFloat = 8) -> some View {
-        modifier(SlipCard(horizontal: horizontal, vertical: vertical))
-    }
+    /// A group of rows or controls on the page. Its edges, not its rows, line up with the title and the buttons.
+    func slipCard(vertical: CGFloat = 4) -> some View { modifier(SlipCard(vertical: vertical)) }
 
     func slipGlass(_ shape: some InsettableShape, wash: Color = Slip.Palette.shade, opacity: Double = 0.6) -> some View {
         modifier(SlipGlassSurface(shape: shape, wash: wash, opacity: opacity))

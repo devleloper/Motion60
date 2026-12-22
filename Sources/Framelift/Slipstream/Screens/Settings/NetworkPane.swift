@@ -8,7 +8,7 @@ struct NetworkPane: View {
 
     var body: some View {
         NetworkPaneContent(
-            connection: SettingsLabels.connection(model.localConnectionName), settings: $model.settings,
+            connection: model.localConnectionName == AppModel.connectionName(route: .unknown) ? nil : SettingsLabels.connection(model.localConnectionName), settings: $model.settings,
             profile: Binding(get: { model.profileSelection }, set: { model.selectProfile($0) }),
             activeProfile: model.activeProfile, searching: model.isDiscovering, search: { Task { await model.discover() } },
             restoreDefaults: model.restoreProfileDefaults
@@ -21,7 +21,8 @@ struct NetworkPane: View {
 }
 
 struct NetworkPaneContent<Reconnect: View>: View {
-    let connection: String
+    /// nil while the console isn't seen on this network.
+    let connection: String?
     @Binding var settings: StreamSettings
     @Binding var profile: ConnectionProfile
     let activeProfile: ConnectionProfile
@@ -35,7 +36,7 @@ struct NetworkPaneContent<Reconnect: View>: View {
 
     var body: some View {
         SettingsPane(section: .network, caption: SettingsApply.reconnect) {
-            SlipValueRow(title: L("Connection##settings"), value: connection)
+            SlipValueRow(title: L("Connection##settings"), value: connection ?? L("Unknown"))
             if automatic.wrappedValue {
                 SlipValueRow(title: L("Bitrate"), value: SlipFormat.megabits(Double(settings.bitrateKbps)))
             } else {
@@ -45,9 +46,9 @@ struct NetworkPaneContent<Reconnect: View>: View {
             SlipToggleRow(title: L("Automatic bitrate"), help: SlipHelp(title: L("Automatic bitrate"), text: L(
                 "Asks the PS5 for the bitrate recommended for your connection: %@. Turn it off to set the limit yourself.",
                 SlipFormat.megabits(Double(recommendedKbps)))), isOn: automatic)
-            SlipMenuRow(title: L("Network profile"), value: profile == .automatic ? L("Auto") + " · " + SettingsLabels.profile(activeProfile) : nil,
+            SlipMenuRow(title: L("Network profile"), value: profile == .automatic ? automaticProfile : nil,
                         options: ConnectionProfile.allCases.map { .init(value: $0, title: SettingsLabels.profile($0)) }, selection: chosenProfile)
-            reconnect.padding(.top, 53)
+            reconnect.padding(.top, 14)
             SettingsMore(open: showsMore) {
                 SlipActionRow(title: L("Local discovery"), value: searching ? L("Searching…") : L("Find consoles"), action: search)
                     .disabled(searching)
@@ -59,6 +60,9 @@ struct NetworkPaneContent<Reconnect: View>: View {
             }
         }
     }
+
+    /// Which profile was picked says nothing until the connection is known.
+    private var automaticProfile: String { connection == nil ? L("Auto") : L("Auto") + " · " + SettingsLabels.profile(activeProfile) }
 
     private var recommendedKbps: UInt32 { activeProfile.recommendedBitrate }
 

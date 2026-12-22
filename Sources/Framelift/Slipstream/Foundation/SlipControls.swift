@@ -244,7 +244,7 @@ extension EnvironmentValues {
 }
 
 extension ContainerValues {
-    /// A row, which gets a line below it unless it is the card's last.
+    /// A row, which gets a line above it unless it is the card's first.
     @Entry var slipRow = false
 }
 
@@ -260,8 +260,10 @@ struct SlipRows<Rows: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Group(subviews: rows) { all in
+                // Not above a button or an error: they belong to what is before them.
+                let lined = Set(zip(all, all.dropFirst()).filter { $1.containerValues.slipRow }.map { $0.0.id })
                 ForEach(all) { row in
-                    row.overlay(alignment: .bottom) { if row.containerValues.slipRow, row.id != all.last?.id { SlipLine() } }
+                    row.overlay(alignment: .bottom) { if lined.contains(row.id) { SlipLine() } }
                 }
             }
         }
@@ -276,8 +278,6 @@ struct SlipRow<Trailing: View>: View {
     var help: SlipHelp? = nil
     var detail: String? = nil
     var height: CGFloat = 54
-    /// 0 for a slider, whose value ends where the hairline does.
-    var trailingInset: CGFloat = 9
     @Environment(\.slipCardLines) private var cardLines
     @ViewBuilder let trailing: Trailing
 
@@ -296,7 +296,6 @@ struct SlipRow<Trailing: View>: View {
                 Spacer(minLength: 8)
                 trailing
             }
-            .padding(.trailing, trailingInset)
             .padding(.vertical, detail == nil ? 0 : 8)
             .frame(minHeight: height - 1)
             SlipLine().opacity(cardLines ? 0 : 1)
@@ -399,7 +398,7 @@ struct SlipDisclosureValue: View {
             Text(value).slipText(15, .medium, color).lineLimit(1)
             SlipIconView(.next, size: 16).foregroundStyle(Slip.Palette.sub)
         }
-        // The arrow's own margin sits in the row's.
+        // Past the icon's own margin, so the arrow itself ends where the other values do.
         .padding(.leading, 4).padding(.trailing, -4).padding(.vertical, 5)
     }
 }

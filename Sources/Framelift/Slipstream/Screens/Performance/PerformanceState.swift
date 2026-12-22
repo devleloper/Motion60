@@ -93,7 +93,7 @@ struct PerformanceState: Equatable {
         var id: String { title }
     }
 
-    /// The readings under the headline, with a dash for whatever wasn't measured: four on the left, three on the right.
+    /// The readings under the headline, with a dash for whatever wasn't measured: four on each side.
     var rows: [Row] {
         [Row(title: L("Video delay"), value: Self.text(readings.videoMs) { SlipFormat.milliseconds($0) },
              help: L("From a frame's arrival at the Mac to the screen, median. The PS5's response and the network aren't included.")),
@@ -107,6 +107,7 @@ struct PerformanceState: Equatable {
              help: L("Video received from the PS5 now, not the limit from Settings.")),
          Row(title: L("Display refresh"), value: Self.text(readings.panelHz, SlipFormat.hertz),
              help: L("Measured rate of the display with the game window.")),
+         Row(title: L("Source stream"), value: ReadingText.size(readings.source), help: L("The size of the picture the PS5 sends.")),
          Row(title: L("Output"), value: ReadingText.size(readings.output), help: outputHelp)]
     }
 

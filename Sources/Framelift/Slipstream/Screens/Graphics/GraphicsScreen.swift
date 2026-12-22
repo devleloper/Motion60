@@ -45,7 +45,7 @@ struct GraphicsScreen: View {
                     apply()
                     advanced.wrappedValue = false
                 }
-                .transition(.opacity)
+                .transition(Slip.Motion.page)
             } else {
                 GraphicsContent(draft: draft, split: $split, screenPixels: screenPixels, status: status, showAdvanced: { advanced.wrappedValue = true },
                                 apply: {
@@ -61,7 +61,7 @@ struct GraphicsScreen: View {
                                         if model.coordinator.isComparing == showedSource { game.compare() }
                                     }
                                 })
-                    .transition(.opacity)
+                    .transition(Slip.Motion.page)
             }
         }
         .slipAnimation(Slip.Motion.panel, value: advanced.wrappedValue)

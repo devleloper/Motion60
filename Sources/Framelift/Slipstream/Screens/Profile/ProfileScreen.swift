@@ -72,25 +72,24 @@ struct ProfileContent: View {
         } content: {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    account.padding(.vertical, 12).slipCard()
+                    account.slipCard(vertical: 22)
                     if let error = facts.error { SettingsError(text: error).padding(.top, 12) }
                     if facts.canRestore {
                         Button(L("Try saved sign-in again"), action: actions.restore).buttonStyle(SlipLinkButtonStyle(size: 14)).focusEffectDisabled().padding(.leading, -8)
                     }
                     if facts.signedIn { consoles.padding(.top, 34) }
                 }
-                .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 32)
+                .padding(.bottom, 32)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .padding(.horizontal, -14)
         }
         .slipAnimation(Slip.Motion.panel, value: facts)
     }
 
     private var account: some View {
-        HStack(spacing: 18) {
-            SlipIconView(.profile, size: 34).foregroundStyle(Slip.Palette.onAccent).frame(width: 64, height: 64)
+        HStack(spacing: 16) {
+            SlipIconView(.profile, size: 30).foregroundStyle(Slip.Palette.onAccent).frame(width: 56, height: 56)
                 .modifier(SlipTintedGlass(shape: Circle(), tint: facts.signedIn ? Slip.Palette.sapphire : Slip.Palette.track))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 5) {
@@ -122,7 +121,7 @@ struct ProfileContent: View {
                 Button(L("Refresh list"), action: actions.refresh).buttonStyle(SlipLinkButtonStyle(size: 14)).focusEffectDisabled()
                     .disabled(facts.loading).padding(.trailing, -8)
             }
-            .frame(height: 28).padding(.bottom, 16)
+            .frame(height: 28).padding(.bottom, 12)
             // After a failure the error above says it all: an empty list wouldn't mean that there are no consoles.
             if !facts.consoles.isEmpty || facts.loading || facts.error == nil {
                 SlipRows {
@@ -134,7 +133,7 @@ struct ProfileContent: View {
                         SlipValueRow(title: console.name, value: console.enabled ? L("Remote Play is on") : L("Remote Play is off"))
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading).slipCard(vertical: 4)
+                .frame(maxWidth: .infinity, alignment: .leading).slipCard()
             }
         }
     }

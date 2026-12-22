@@ -19,39 +19,35 @@ struct PerformanceContent: View {
         SlipPage(title: L("Performance"), subtitle: state.subtitle) { EmptyView() } content: {
             GeometryReader { proxy in
                 let size = proxy.size, low = size.height < 540
-                let gap: CGFloat = size.width < 700 ? 48 : 69
-                let column = (size.width - 5 - gap) / 2
-                // What the four rows and the actions leave.
-                let upper = size.height - Self.rowHeight * 4 - (low ? 86 : 130)
+                let gap: CGFloat = size.width < 700 ? 16 : 24
+                let column = (size.width - gap) / 2
+                // What the four rows and the actions leave, with a line of advice between them.
+                let upper = size.height - Self.rowHeight * 4 - (low ? state.advice == nil ? 86 : 104 : 130)
                 VStack(alignment: .leading, spacing: 0) {
                     artwork(upper: upper, column: column)
-                        .overlay(alignment: .bottomLeading) { rate(width: min(292, column - 43)).padding(.bottom, 20).offset(x: column + gap + 43) }
+                        .overlay(alignment: .bottomLeading) { rate(width: min(360, column - 32)).padding(.bottom, 20).offset(x: column + gap + 16) }
                     HStack(alignment: .top, spacing: gap) {
-                        rows(state.rows.prefix(4)).frame(width: column).slipCard(vertical: 0)
-                        VStack(alignment: .leading, spacing: 0) {
-                            rows(state.rows.dropFirst(4))
-                            if let advice = state.advice {
-                                Text(L(advice.title)).slipText(13, .regular, Slip.Palette.sub).lineLimit(2)
-                                    .frame(maxHeight: Self.rowHeight - 5, alignment: .topLeading).padding(.top, 5)
-                            }
-                        }
-                        .frame(width: column).frame(maxHeight: .infinity, alignment: .top).slipCard(vertical: 0)
+                        rows(state.rows.prefix(4)).slipCard(vertical: 0)
+                        rows(state.rows.dropFirst(4)).slipCard(vertical: 0)
                     }
                     .frame(height: Self.rowHeight * 4, alignment: .top)
+                    if let advice = state.advice {
+                        Text(L(advice.title)).slipText(13, .regular, Slip.Palette.sub).lineLimit(1).padding(.top, 10)
+                    }
                     Spacer(minLength: 0)
-                    footer.padding(.trailing, 1).padding(.bottom, low ? 30 : 43)
+                    footer.padding(.bottom, low ? 30 : 43)
                 }
                 .transaction { $0.animation = nil }
             }
         }
     }
 
-    /// Reaches a little under the title and the first row, where its edges have faded out.
+    /// Reaches a little under the title and to the rows, where its edges have faded out.
     private func artwork(upper: CGFloat, column: CGFloat) -> some View {
         let width = min((upper + 24) * 1.509, column * 1.272)
         return Color.clear.frame(height: upper)
             .overlay(alignment: .bottomLeading) {
-                SlipArtwork(path: "Images/phase.jpg").frame(width: width, height: width / 1.509).offset(x: -21, y: 35)
+                SlipArtwork(path: "Images/phase.jpg").frame(width: width, height: width / 1.509).offset(x: -21, y: 12)
             }
             .allowsHitTesting(false)
     }
@@ -60,7 +56,7 @@ struct PerformanceContent: View {
 
     private func rate(width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(state.headline).font(Slip.font(54, .bold)).tracking(-1.08).foregroundStyle(Slip.Palette.white).monospacedDigit().lineLimit(1)
+            Text(state.headline).font(Slip.font(54, .bold)).tracking(-1.08).foregroundStyle(state.readings.presentedFPS == nil ? Slip.Palette.muted : Slip.Palette.white).monospacedDigit().lineLimit(1)
                 .frame(height: 66).padding(.leading, -3).offset(y: -2)
                 .help(L("Target  ·  %@", SlipFormat.fps(Double(targetFPS))))
             Text(L("Presented FPS")).slipText(15, .semibold, Slip.Palette.sub).frame(height: 18)
@@ -133,10 +129,6 @@ private struct FrameIntervalChart: View {
 
     var body: some View {
         Canvas { context, size in
-            guard !bars.isEmpty else {
-                context.fill(Path(CGRect(x: 0, y: size.height - 1, width: size.width, height: 1)), with: .color(Slip.Palette.line))
-                return
-            }
             let step = (size.width + 3) / CGFloat(PerformanceState.barLimit)
             for (index, bar) in bars.enumerated() {
                 let height = (size.height - Self.dots) * bar.height, x = CGFloat(index) * step, top = size.height - height

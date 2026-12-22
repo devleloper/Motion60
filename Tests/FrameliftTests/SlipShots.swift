@@ -106,7 +106,7 @@ struct FoundationShots {
                         SlipToggleRow(title: "Генерация кадров", help: SlipHelp(title: "Генерация кадров", text: "…"), isOn: .constant(true))
                         SlipToggleRow(title: "HDR", isOn: .constant(false))
                         SlipActionRow(title: "Профиль", value: "Авто") {}
-                        SlipRow(title: "Громкость", trailingInset: 0) { SlipSlider(label: "Громкость", value: .constant(72), range: 0...100, step: 1, text: "72%", valueColor: Slip.Palette.white) }
+                        SlipRow(title: "Громкость") { SlipSlider(label: "Громкость", value: .constant(72), range: 0...100, step: 1, text: "72%", valueColor: Slip.Palette.white) }
                         HStack(spacing: 20) {
                             Button { } label: { HStack(spacing: 8) { SlipIconView(.refresh, size: 17); Text(verbatim: "Повторить настройку") } }
                                 .buttonStyle(SlipSecondaryButtonStyle(minWidth: 224))

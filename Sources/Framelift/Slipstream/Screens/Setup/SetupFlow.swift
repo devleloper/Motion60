@@ -38,7 +38,7 @@ private struct ConnectedSetup: View {
 
     var body: some View {
         ZStack {
-            page.id(setup.step).transition(.opacity).opacity(covered ? 0 : 1).disabled(covered).accessibilityHidden(covered)
+            page.id(setup.step).transition(Slip.Motion.page).opacity(covered ? 0 : 1).animation(nil, value: covered).disabled(covered).accessibilityHidden(covered)
             // The check covers the setup while it runs and leaves it on the last page.
             if navigation.optimizing {
                 OptimizeFlow(setupStep: SlipSetupStep(current: progress.index + 1, count: progress.count), onClose: { applied in
@@ -48,12 +48,12 @@ private struct ConnectedSetup: View {
                     setup.finish()
                     navigation.screen = .graphics
                 })
-                .frame(maxWidth: .infinity, maxHeight: .infinity).transition(.opacity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity).transition(Slip.Motion.page)
             }
             if pairingController {
                 PairControllerFlow(step: progress, back: { pairingController = false },
                                    finished: { pairingController = false; setup.advance() })
-                    .frame(maxWidth: .infinity, maxHeight: .infinity).transition(.opacity)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).transition(Slip.Motion.page)
             }
         }
         .slipAnimation(Slip.Motion.panel, value: pairingController)

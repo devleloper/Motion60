@@ -102,6 +102,9 @@ enum Slip {
         static let reduced = Animation.easeInOut(duration: 0.10)
 
         static func resolved(_ animation: Animation, reduce: Bool) -> Animation { reduce ? reduced : animation }
+
+        /// One page after another: the old one leaves at once, so their texts never show through each other.
+        static var page: AnyTransition { .asymmetric(insertion: .opacity, removal: .identity) }
     }
 
     /// What a disabled control fades to.

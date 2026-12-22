@@ -15,7 +15,7 @@ private struct DetailHeader<Trailing: View>: View {
             Spacer(minLength: 0)
             trailing
         }
-        .frame(height: 21).padding(.top, 25).padding(.leading, 2).padding(.trailing, 10)
+        .frame(height: 21).padding(.top, 25)
     }
 }
 
@@ -41,7 +41,7 @@ struct ControllerEffectDetail: View {
                            stops: ControllerEffectIntensity.limits.map(\.percent), width: 410, valueWidth: 78)
                     .frame(maxWidth: 488).disabled(level == .off)
             }
-            .frame(height: 36).padding(.top, 28).padding(.leading, 2).padding(.trailing, 13)
+            .frame(height: 36).padding(.top, 28)
         }
     }
 

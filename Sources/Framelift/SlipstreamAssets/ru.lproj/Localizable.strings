@@ -600,6 +600,7 @@
 "Sony's answer did not contain valid sign-in details." = "В ответе Sony нет данных для входа.";
 "Sony's server answered with error %@. Please try again." = "Сервер Sony ответил ошибкой %@. Повторите.";
 "Sound" = "Звук";
+"Source stream" = "Входящий поток";
 "Source" = "Вход";
 "Source %@, target %@. Divider at %@" = "Вход %@, цель %@. Разделитель на %@";
 "Source code" = "Исходный код";
@@ -686,6 +687,7 @@
 "The session ended." = "Сеанс завершён.";
 "The session request did not complete. Check that the PS5 is online, then try connecting again." = "Запрос сеанса не завершился. Проверьте, что PS5 в сети, и подключитесь снова.";
 "The session request didn’t complete. Check that the PS5 is on and connected to the same network." = "Запрос сеанса не завершился. Проверьте, что PS5 включена и подключена к той же сети.";
+"The size of the picture the PS5 sends." = "Размер картинки, которую отправляет PS5.";
 "The stored pairing key is invalid. Pair the console again." = "Сохранённый ключ сопряжения не подходит. Подключите консоль снова.";
 "The stream connection failed." = "Не удалось установить соединение для трансляции.";
 "The stream settings or console address are invalid." = "Неверные параметры трансляции или адрес консоли.";
