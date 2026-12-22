@@ -1,5 +1,14 @@
 # Changelog
 
+## Slipstream 2.0.1 - 2026-12-22
+
+- Changed: the app file is now `Slipstream.app`, and downloads and release tags are named after Slipstream too. The bundle identifier and the data folders stay, so consoles, settings and sign-in carry over. `scripts/install.sh` keeps an installed `Motion60.app` as a backup. If you install from the download, delete the old `Motion60.app` yourself.
+- Added: a disk image. Open it and drag Slipstream onto Applications.
+- Added: the controller works the app itself outside a game. The D-pad or the left stick moves the selection, ✕ selects, ○ goes back, L1 and R1 switch screens.
+- Fixed: Esc closes the button layout, paired controllers and HUD areas windows.
+- Changed: the interface sits on one grid. Cards line up with the page, values and switches end at the same place, and a page leaves at once when another opens.
+- Added: the size of the incoming stream on the Performance screen.
+
 ## Slipstream 2.0.0 - 2026-12-22
 
 Motion60 is now Slipstream, with a new interface. Paired consoles, settings, sign-in and data folders carry over, and the app file is still `Motion60.app`.

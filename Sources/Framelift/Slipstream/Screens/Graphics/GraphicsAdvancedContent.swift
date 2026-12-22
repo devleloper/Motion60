@@ -47,9 +47,7 @@ struct GraphicsAdvancedContent: View {
             }
         }
         .slipAnimation(Slip.Motion.selection, value: showsMore)
-        .background {
-            Button(L("Back"), action: back).keyboardShortcut(.cancelAction).opacity(0).focusable(false).accessibilityHidden(true)
-        }
+        .slipEscape(back)
     }
 
     private var footer: some View {

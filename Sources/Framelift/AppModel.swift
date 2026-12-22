@@ -127,6 +127,7 @@ final class AppModel: ObservableObject {
     }
 
     func appDidLaunch() {
+        input.onPadCommand = { PadFocus.post($0) }
         input.start()
         Task { await discover() }
         Task { await sealPlaintextPairingKeys() }

@@ -102,7 +102,8 @@ struct SettingsPane<Rows: View>: View {
                 Text(section.title).slipText(20, .semibold).lineLimit(1).frame(height: 24).accessibilityAddTraits(.isHeader)
                 if let caption { SlipCaption(text: caption).lineLimit(1).padding(.top, 8) }
                 Color.clear.frame(height: 18)
-                SlipRows { rows }
+                // The card covers rows, so a controller reaches only the card and the "i" it came from.
+                SlipRows { rows }.environment(\.padRole, help == nil ? .standard : nil)
                     .frame(maxWidth: .infinity, alignment: .leading).slipCard()
             }
             .frame(maxWidth: .infinity, alignment: .topLeading)

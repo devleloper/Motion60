@@ -208,6 +208,7 @@
 "Custom layout" = "Custom";
 "D-pad down" = "D-pad down";
 "D-pad left" = "D-pad left";
+"D-pad or left stick" = "D-pad or left stick";
 "D-pad right" = "D-pad right";
 "D-pad up" = "D-pad up";
 "Dark##appearance" = "Dark##appearance";
@@ -366,6 +367,7 @@
 "More modes" = "More modes";
 "More options" = "More options";
 "More settings" = "More settings";
+"Move the selection" = "Move the selection";
 "Mute Sound" = "Mute Sound";
 "Mute microphone" = "Mute microphone";
 "Mute sound" = "Mute sound";
@@ -550,6 +552,7 @@
 "Seconds with the game window hidden are left out here and kept in the CSV file." = "Seconds with the game window hidden are left out here and kept in the CSV file.";
 "Secure Enclave is unavailable. Slipstream couldn't save the PlayStation sign-in securely." = "Secure Enclave is unavailable. Slipstream couldn't save the PlayStation sign-in securely.";
 "Securing your Remote Play session…" = "Securing your Remote Play session…";
+"Select" = "Select";
 "Sending a wake request" = "Sending a wake request";
 "Sends the position of your fingers to the PS5 for games that use swipes." = "Sends the position of your fingers to the PS5 for games that use swipes.";
 "Set on the device" = "Set on the device";
@@ -765,6 +768,7 @@
 "Which console is “%@”?" = "Which console is “%@”?";
 "Will need a reconnect: %@." = "Will need a reconnect: %@.";
 "Windowed mode" = "Windowed mode";
+"With a controller, outside a game" = "With a controller, outside a game";
 "Wrong or expired code. Request a new code on PS5." = "Wrong or expired code. Request a new code on PS5.";
 "You can play away from home." = "You can play away from home.";
 "You'll need to pair %@ again to use it over Bluetooth." = "You'll need to pair %@ again to use it over Bluetooth.";

@@ -31,6 +31,8 @@ struct ComparisonPreview: View {
             .gesture(DragGesture(minimumDistance: 0).onChanged { move(to: $0.location.x / max(1, size.width)) })
         }
         .overlay { SlipFocusRing(shape: shape) }
+        // Left and right leave it out: on a controller they lead to the sidebar.
+        .environment(\.padRole, nil)
         // Focus by keyboard only, like the buttons around it: the page doesn't open with a ring on the picture.
         .focusable(interactions: .activate)
         .focusEffectDisabled()

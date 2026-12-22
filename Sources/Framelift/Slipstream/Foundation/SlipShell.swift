@@ -91,6 +91,14 @@ final class AppNavigation: ObservableObject {
     /// A flow covers the screens.
     var covered: Bool { pairing != nil || optimizing || pairingController }
 
+    /// Opens the screen before (-1) or after (1) the open one, in the sidebar's order; false when there is none.
+    func step(_ step: Int) -> Bool {
+        let all = MainScreen.allCases
+        guard !covered, let index = all.firstIndex(of: screen), all.indices.contains(index + step) else { return false }
+        screen = all[index + step]
+        return true
+    }
+
     func open(_ section: SettingsSection) {
         settingsSection = section
         screen = .settings
@@ -136,6 +144,7 @@ struct Sidebar: View {
         // Attached to the window's edge, over its whole height.
         .background { SlipSidebarGlass() }
         .overlay(alignment: .trailing) { Rectangle().fill(Slip.Palette.line.opacity(0.7)).frame(width: pixel).accessibilityHidden(true) }
+        .environment(\.padRole, .navigation)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L("Navigation"))
     }

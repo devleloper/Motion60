@@ -112,6 +112,7 @@ struct HUDAreasContent: View {
         .padding(28)
         .frame(width: 640)
         .slipSheetGlass()
+        .slipEscape(done)
     }
 
     private var menus: some View {

@@ -163,6 +163,7 @@ struct ControllerMappingEditor: View {
         }
         .padding(24)
         .slipSheetGlass()
+        .slipEscape(done)
         .alert(L("Reset mapping"), isPresented: $confirmsReset) {
             Button(L("Reset mapping"), role: .destructive) { mapping = ControllerMapping() }
             Button(L("Cancel"), role: .cancel) {}

@@ -8,7 +8,7 @@ BUILD_ONLY=0
 for arg in "$@"; do
   case "$arg" in
     --build-only) BUILD_ONLY=1 ;;
-    --help|-h) print -- "Usage: scripts/install.sh [--build-only]\nBuild Motion60; by default install in ~/Applications and open it."; exit 0 ;;
+    --help|-h) print -- "Usage: scripts/install.sh [--build-only]\nBuild Slipstream; by default install in ~/Applications and open it."; exit 0 ;;
     *) print -u2 -- "Unknown option: $arg"; exit 2 ;;
   esac
 done
@@ -16,9 +16,9 @@ fail() { print -u2 -r -- "$*"; exit 1; }
 [[ "$(uname -s)" == Darwin ]] || fail "Run this installer on your Apple Silicon Mac. This computer is not running macOS."
 [[ "$(uname -m)" == arm64 ]] || fail "Open Terminal natively on Apple Silicon, with Run using Rosetta turned off."
 OS_VERSION="$(sw_vers -productVersion)"
-(( ${OS_VERSION%%.*} >= 26 )) || fail "Motion60 needs macOS 26 or later. This Mac runs $OS_VERSION."
+(( ${OS_VERSION%%.*} >= 26 )) || fail "Slipstream needs macOS 26 or later. This Mac runs $OS_VERSION."
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)"
-print -- "Motion60 $VERSION — native Apple Silicon build. macOS 26 support is experimental."
+print -- "Slipstream $VERSION — native Apple Silicon build. macOS 26 support is experimental."
 sdk_usable() {
   local version
   version=$(DEVELOPER_DIR="$1" xcrun --sdk macosx --show-sdk-version 2>/dev/null) || return 1
@@ -102,7 +102,7 @@ else
 fi
 /bin/zsh "$ROOT/scripts/bundle_app.sh"
 if (( BUILD_ONLY )); then
-  print -- "Build only: $ROOT/dist/Motion60.app"
+  print -- "Build only: $ROOT/dist/Slipstream.app"
 else
-  /bin/zsh "$ROOT/scripts/install_app.sh" "$ROOT/dist/Motion60.app"
+  /bin/zsh "$ROOT/scripts/install_app.sh" "$ROOT/dist/Slipstream.app"
 fi

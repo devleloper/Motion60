@@ -4,7 +4,7 @@
 //   -> MetalPresenterView in the real StreamWindowController (fullscreen, refresh matching).
 // Every number comes from the drawables' presentedTime, not from command submission.
 //
-//   Motion60.app/Contents/MacOS/Framelift --bench --mode balanced --scene mixed --seconds 30 --out DIR
+//   Slipstream.app/Contents/MacOS/Framelift --bench --mode balanced --scene mixed --seconds 30 --out DIR
 import AppKit
 import CoreVideo
 import Foundation
@@ -38,7 +38,7 @@ package struct BenchOptions {
     var bitrateKbps = 20000
     var overlay = false
     var label = ""
-    var out = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("motion60-bench")
+    var out = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("slipstream-bench")
     var seed: UInt64 = 1
 
     package static func requested(_ args: [String]) -> Bool { args.contains("--bench") }
@@ -247,7 +247,7 @@ final class BenchRunner {
             Self.feed(clip: clip, decoder: feedDecoder, options: o, start: start, recorder: recorder)
         }
         thread.qualityOfService = .userInteractive
-        thread.name = "motion60.bench.feed"
+        thread.name = "slipstream.bench.feed"
         thread.start()
         sampler = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.sample() }

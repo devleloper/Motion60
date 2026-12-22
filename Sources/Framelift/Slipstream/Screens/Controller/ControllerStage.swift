@@ -23,7 +23,7 @@ struct ControllerStage: View {
         .help(hasMotion == false ? L("No motion sensor. Drag to turn the model.") : L("Drag to rotate. Double-click to reset the view."))
         .overlay(alignment: .bottomTrailing) {
             Button { view.reset() } label: { SlipIconView(.refresh, size: 16) }
-                .buttonStyle(SlipIconButtonStyle(size: 30, tint: Slip.Palette.sub)).focusEffectDisabled().focused($resetFocused)
+                .buttonStyle(SlipIconButtonStyle(size: 30, tint: Slip.Palette.sub)).focusEffectDisabled().environment(\.padRole, nil).focused($resetFocused)
                 .help(L("Reset view")).accessibilityLabel(L("Reset view"))
                 .opacity(hovering || resetFocused || view.isTurned ? 1 : 0)
                 .slipAnimation(Slip.Motion.press, value: hovering || resetFocused || view.isTurned)

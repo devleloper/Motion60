@@ -1,6 +1,6 @@
 # Contributing to Slipstream
 
-Slipstream, called Motion60 up to 1.4.1, is a fork of [Framelift 1.0.5](https://github.com/talha90a1/framelift/tree/v1.0.5). The app file, the bundle identifier, the release tags and the data folders keep the name Motion60, and the Swift target and the executable keep the name Framelift: changing them would break updates.
+Slipstream, called Motion60 up to 1.4.1, is a fork of [Framelift 1.0.5](https://github.com/talha90a1/framelift/tree/v1.0.5). The bundle identifier and the data folders keep the name Motion60, and the Swift target and the executable keep the name Framelift: changing them would break updates.
 
 Report problems here, not to Framelift, unless they also happen in the unmodified release.
 
@@ -9,7 +9,7 @@ Report problems here, not to Framelift, unless they also happen in the unmodifie
 Build on an Apple Silicon Mac with Xcode and Homebrew. macOS 27 is recommended. The deployment target of 26 is experimental. An actual PS5 is needed to test streaming.
 
 ```bash
-zsh scripts/install.sh --build-only  # build library dependencies and dist/Motion60.app
+zsh scripts/install.sh --build-only  # build library dependencies and dist/Slipstream.app
 zsh scripts/bundle_app.sh --debug    # rebuild with a debug binary
 zsh scripts/bundle_app.sh --install  # rebuild and install in ~/Applications
 zsh scripts/bundle_app.sh --name=Slipstream-Test  # build dist/Slipstream-Test.app beside the others
@@ -68,13 +68,15 @@ Commit the `.metal` change and the regenerated `ShaderSources.swift` together. D
 
 ## CI and releases
 
-Open pull requests against `main`. The `build` job in `.github/workflows/build.yml` runs for every pull request and every push to `main`. It builds the app, runs the Swift and C core tests, and keeps the app, its checksum and its debug symbols as an artifact for 14 days.
+Open pull requests against `main`. The `build` job in `.github/workflows/build.yml` runs for every pull request and every push to `main`. It builds the app, runs the Swift and C core tests, and keeps the app as a disk image and a ZIP, their checksums and the debug symbols as an artifact for 14 days.
+
+`scripts/make_dmg.sh` packs `dist/Slipstream.app` into the disk image. Its window is `Resources/InstallerTemplate.dmg`. To change the design, edit `Tests/FrameliftTests/SlipInstallerShots.swift`, which draws it with the app's own views, and run `scripts/gen_dmg_layout.py`.
 
 To make a release:
 
 1. Set the version and the build number in `Resources/Info.plist`, the only place the scripts read them from. Update the heading and the download name in `README.md` and date the section in `CHANGELOG.md`. A test compares them.
 2. Merge to `main` and wait for the `build` job.
-3. Tag the commit as `motion60-MAJOR.MINOR.PATCH`.
+3. Tag the commit as `slipstream-MAJOR.MINOR.PATCH`. Tags up to 2.0.0 start with `motion60-`.
 4. Create the GitHub release by hand from the files in the job's artifact, with the text of `.github/RELEASE_NOTES.md` and the changelog section.
 
 ## Coding style

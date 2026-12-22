@@ -208,6 +208,7 @@
 "Custom layout" = "Своя";
 "D-pad down" = "Стрелка вниз";
 "D-pad left" = "Стрелка влево";
+"D-pad or left stick" = "Крестовина или левый стик";
 "D-pad right" = "Стрелка вправо";
 "D-pad up" = "Стрелка вверх";
 "Dark##appearance" = "Тёмное";
@@ -366,6 +367,7 @@
 "More modes" = "Другие режимы";
 "More options" = "Ещё параметры";
 "More settings" = "Другие параметры";
+"Move the selection" = "Перемещение";
 "Mute Sound" = "Выключить звук";
 "Mute microphone" = "Отключить микрофон";
 "Mute sound" = "Выключить звук";
@@ -550,6 +552,7 @@
 "Seconds with the game window hidden are left out here and kept in the CSV file." = "Секунды со скрытым окном игры здесь не учитываются, но есть в файле CSV.";
 "Secure Enclave is unavailable. Slipstream couldn't save the PlayStation sign-in securely." = "Secure Enclave недоступен. Slipstream не может безопасно сохранить вход в PlayStation.";
 "Securing your Remote Play session…" = "Устанавливаем защищённое соединение…";
+"Select" = "Выбор";
 "Sending a wake request" = "Отправляем запрос на включение";
 "Sends the position of your fingers to the PS5 for games that use swipes." = "Передаёт на PS5 положение пальцев для игр, где нужны жесты.";
 "Set on the device" = "На устройстве";
@@ -765,6 +768,7 @@
 "Which console is “%@”?" = "Какая из консолей — «%@»?";
 "Will need a reconnect: %@." = "Потребуется переподключение: %@.";
 "Windowed mode" = "Оконный режим";
+"With a controller, outside a game" = "С контроллером, вне игры";
 "Wrong or expired code. Request a new code on PS5." = "Код неверный или истёк. Получите новый на PS5.";
 "You can play away from home." = "Можно играть вне дома.";
 "You'll need to pair %@ again to use it over Bluetooth." = "Чтобы снова использовать %@ по Bluetooth, пару придётся создать заново.";

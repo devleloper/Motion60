@@ -33,7 +33,7 @@ package enum QualityBench {
         var width = 1920, height = 1080
         /// Run the inputs through the hardware HEVC encoder and decoder (as a stream would) at this rate.
         var codecKbps: Int?
-        var out = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("motion60-quality")
+        var out = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("slipstream-quality")
 
         static func parse(_ args: [String]) throws -> Options {
             var o = Options()

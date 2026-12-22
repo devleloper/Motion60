@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import SwiftUI
 
-/// The keys the app really handles (SlipCommands and the stream window) and what to try when something goes wrong.
+/// The keys the app really handles (SlipCommands, the stream window and PadNavigator) and what to try when something goes wrong.
 struct HelpList: View {
     struct Entry: Identifiable {
         let title: String
@@ -23,6 +23,13 @@ struct HelpList: View {
         [Entry(title: L("Switch screens"), text: "⌘1 – ⌘5"), Entry(title: L("Settings"), text: "⌘,"), Entry(title: L("Find consoles"), text: "⌘R")]
     }
 
+    static var padKeys: [Entry] {
+        [
+            Entry(title: L("Move the selection"), text: L("D-pad or left stick")), Entry(title: L("Select"), text: "✕"),
+            Entry(title: L("Back"), text: "○"), Entry(title: L("Switch screens"), text: "L1 / R1"),
+        ]
+    }
+
     static var problems: [Entry] {
         [
             Entry(title: L("The PS5 isn't found"), text: L(
@@ -40,6 +47,7 @@ struct HelpList: View {
         VStack(alignment: .leading, spacing: 28) {
             keys(L("During a game"), Self.gameKeys)
             keys(L("In the main window"), Self.appKeys)
+            keys(L("With a controller, outside a game"), Self.padKeys)
             VStack(alignment: .leading, spacing: 16) {
                 caption(L("If something goes wrong"))
                 ForEach(Self.problems) { problem in
