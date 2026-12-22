@@ -70,7 +70,7 @@ Commit the `.metal` change and the regenerated `ShaderSources.swift` together. D
 
 Open pull requests against `main`. The `build` job in `.github/workflows/build.yml` runs for every pull request and every push to `main`. It builds the app, runs the Swift and C core tests, and keeps the app as a disk image and a ZIP, their checksums and the debug symbols as an artifact for 14 days.
 
-`scripts/make_dmg.sh` packs `dist/Slipstream.app` into the disk image. Its window is `Resources/InstallerTemplate.dmg`. To change the design, edit and run `scripts/gen_dmg_layout.py`.
+`scripts/make_dmg.sh` packs `dist/Slipstream.app` into the disk image. Its window is `Resources/InstallerTemplate.dmg`. To change the design, edit `Tests/FrameliftTests/SlipInstallerShots.swift`, which draws it with the app's own views, and run `scripts/gen_dmg_layout.py`.
 
 To make a release:
 
