@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")/.."
 OUT=build/microphone-test
 mkdir -p "$OUT"
-CXX="xcrun clang++ -std=c++20 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -ISources/FrameliftCore/include -ISources/FrameliftCore/RemotePlay/include -Ibuild/chiaki-dist/include -I/opt/homebrew/opt/openssl@3/include"
+CXX="xcrun clang++ -std=c++20 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -ISources/FrameliftCore/include -ISources/FrameliftCore/RemotePlay/include -Ibuild/chiaki-dist/include -I$(brew --prefix)/opt/openssl@3/include"
 OBJS=""
 for src in Sources/FrameliftCore/LogRedaction.cpp Sources/FrameliftCore/RemotePlay/*.cpp; do
     obj="$OUT/$(basename "$src" .cpp).o"

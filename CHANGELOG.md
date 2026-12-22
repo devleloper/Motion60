@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Changed: pairing keys are sealed with this Mac's Secure Enclave, and keys an earlier version left unencrypted are sealed at the first launch. Sealed keys can be read only on the Mac that saved them: after Migration Assistant or a restore to another Mac, remove the console and pair it again. Pairing needs a usable Secure Enclave, which virtual machines don't have.
+
 ## Motion60 1.4.1 - 2026-12-21
 
 - Changed: new Motion60 app icon (replaces the Framelift icon).

@@ -17,8 +17,8 @@ def summarize(output):
         timing = [r for r in rows if r["method"] == method and r["case"] == "adjacent"]
         quality = [r for r in rows if r["method"] == method and r["case"] == "heldout"]
         times = sorted(float(r["wall_ms"]) for r in timing)
-        def mean(data, key):
-            return statistics.mean(float(r[key]) for r in data)
+        def mean(group, key):
+            return statistics.mean(float(r[key]) for r in group)
         results.append({
             "method": method, "timed_pairs": len(timing), "heldout_pairs": len(quality),
             "median_ms": statistics.median(times), "p95_ms": times[math.ceil(len(times)*.95)-1],

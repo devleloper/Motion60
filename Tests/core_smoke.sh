@@ -2,10 +2,9 @@
 # Builds and runs Tests/core_smoke.c against FrameliftCore (compiled from source) + build/chiaki-dist.
 set -eu
 cd "$(dirname "$0")/.."
-export DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}
 OUT=build/core_smoke
 mkdir -p "$OUT"
-CXXFLAGS="-std=c++20 -O1 -Wall -Wextra -Wno-unused-parameter -ISources/FrameliftCore/include -ISources/FrameliftCore/RemotePlay/include -Ibuild/chiaki-dist/include -I/opt/homebrew/opt/openssl@3/include"
+CXXFLAGS="-std=c++20 -O1 -Wall -Wextra -Wno-unused-parameter -ISources/FrameliftCore/include -ISources/FrameliftCore/RemotePlay/include -Ibuild/chiaki-dist/include -I$(brew --prefix)/opt/openssl@3/include"
 OBJS=""
 for src in Sources/FrameliftCore/*.cpp Sources/FrameliftCore/RemotePlay/*.cpp; do
   obj="$OUT/$(basename "$src" .cpp).o"

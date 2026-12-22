@@ -2,20 +2,21 @@
 import CoreVideo
 import Foundation
 import Testing
-@testable import Framelift
+@testable import Presentation
+@testable import RemotePlay
 
 private final class NullController: ControllerSink { var sent = 0; func send(_ state: ControllerSnapshot) { sent += 1 } }
-private final class NullFrames: FrameSink { var got = 0; func submit(_ frame: DecodedFrame) { got += 1 }; func reset() {} }
+private final class NullFrames: FrameSink { var submitted = 0; func submit(_ frame: DecodedFrame) { submitted += 1 }; func reset() {} }
 
-private func frame(luma: UInt8, seq: UInt64, arrival: UInt64) -> DecodedFrame {
-    var pb: CVPixelBuffer?
-    CVPixelBufferCreate(nil, 128, 72, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, nil, &pb)
-    let buffer = pb!
+private func frame(luma: UInt8, sequence: UInt64, arrival: UInt64) throws -> DecodedFrame {
+    var created: CVPixelBuffer?
+    CVPixelBufferCreate(nil, 128, 72, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, nil, &created)
+    let buffer = try #require(created)
     CVPixelBufferLockBaseAddress(buffer, [])
-    let base = CVPixelBufferGetBaseAddressOfPlane(buffer, 0)!
+    defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+    let base = try #require(CVPixelBufferGetBaseAddressOfPlane(buffer, 0))
     memset(base, Int32(luma), CVPixelBufferGetBytesPerRowOfPlane(buffer, 0) * 72)
-    CVPixelBufferUnlockBaseAddress(buffer, [])
-    return DecodedFrame(pixelBuffer: buffer, sequence: seq, arrivalHostTime: arrival, decodedHostTime: arrival, discontinuity: false)
+    return DecodedFrame(pixelBuffer: buffer, sequence: sequence, arrivalHostTime: arrival, decodedHostTime: arrival, discontinuity: false)
 }
 
 struct LatencyProbeTests {
@@ -37,23 +38,23 @@ struct LatencyProbeTests {
         #expect(releasedProbe == nil)
     }
 
-    @Test func measuresPressToFirstBigPictureChange() {
-        let c = NullController(), f = NullFrames()
+    @Test func measuresPressToFirstBigPictureChange() throws {
+        let controller = NullController(), frames = NullFrames()
         let status = ProbeStatus()
-        let probe = LatencyProbe(controller: c, frames: f, status: status)
+        let probe = LatencyProbe(controller: controller, frames: frames, status: status)
         #expect(probe.toggle())
-        let t0 = HostClock.now()
-        probe.submit(frame(luma: 100, seq: 0, arrival: t0))
-        probe.submit(frame(luma: 101, seq: 1, arrival: t0 + HostClock.ticks(seconds: 0.033)))
+        let start = HostClock.now()
+        probe.submit(try frame(luma: 100, sequence: 0, arrival: start))
+        probe.submit(try frame(luma: 101, sequence: 1, arrival: start + HostClock.ticks(seconds: 0.033)))
         var pressed = ControllerSnapshot(); pressed.buttons = [.options]
-        probe.send(pressed) // press stamped now
+        probe.send(pressed)  // the probe stamps the press with HostClock.now()
         let press = HostClock.now()
-        probe.submit(frame(luma: 102, seq: 2, arrival: press + HostClock.ticks(seconds: 0.040))) // small change: ignored
-        probe.submit(frame(luma: 30, seq: 3, arrival: press + HostClock.ticks(seconds: 0.080)))  // pause menu
+        probe.submit(try frame(luma: 102, sequence: 2, arrival: press + HostClock.ticks(seconds: 0.040)))  // small change: ignored
+        probe.submit(try frame(luma: 30, sequence: 3, arrival: press + HostClock.ticks(seconds: 0.080)))  // pause menu
         let text = status.text ?? ""
         #expect(text.contains("round trip"))
         #expect(text.contains("of 1"))
-        #expect(c.sent == 1 && f.got == 4) // everything still forwarded
+        #expect(controller.sent == 1 && frames.submitted == 4)  // everything still forwarded
         #expect(!probe.toggle())
         #expect(status.text == nil)
     }

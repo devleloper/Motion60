@@ -32,7 +32,7 @@ public:
         std::weak_ptr<Shared> shared_;Generation generation_=0;
     };
     // Framelift addition: called outside the inbox lock after every token delivery/state
-    // change. Set only while Idle (before begin()); must not block.
+    // change, and when tryVideo expires the queue. Set only while Idle (before begin()); must not block.
     using WakeHook=void(*)(void* user) noexcept;
     void setWakeHook(WakeHook hook,void* user);
     // Cheap state read (no rate aggregation, unlike snapshot()). loginPinRequests

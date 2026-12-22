@@ -187,9 +187,9 @@ typedef struct VRDiagnostics {
     uint64_t packets_received_total, packets_lost_total; // whole session (packets_* above are a window)
     uint32_t audio_source_channels;                      // console's channel count (>2 is down-mixed)
 
-    // Appended delivery timing: callback/queue maxima use the same 256-sample windows above.
+    // Delivery timing maxima, over the same 256-sample windows as the p50/p99 fields above.
     double video_callback_ms_max, audio_queue_latency_ms_max;
-    double owner_loop_gap_ms_max;                        // whole-session gap between completed owner iterations
+    double owner_loop_gap_ms_max;                        // whole-session longest owner pass, from its wake (or its late idle timeout) to done
 } VRDiagnostics;
 VRDiagnostics vr_session_diagnostics(VRSession *session);
 

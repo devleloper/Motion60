@@ -3,15 +3,19 @@ import CoreVideo
 import Foundation
 import Metal
 import Testing
-@testable import Framelift
+@testable import Presentation
+@testable import RemotePlay
 
 struct SubtitleGuardTests {
     @Test func reticleInputsAreFilledAndOnlyConfirmedArmsAreRestored() throws {
         guard MTLCreateSystemDefaultDevice() != nil else { return }
         let width = 1280, height = 720
-        var a = [UInt8](repeating: 45, count: width * height), b = [UInt8](repeating: 70, count: width * height)
-        drawReticle(in: &a, width: width, height: height); drawReticle(in: &b, width: width, height: height)
-        let previous = try buffer(a, width: width, height: height), current = try buffer(b, width: width, height: height)
+        var previousLuma = [UInt8](repeating: 45, count: width * height)
+        var currentLuma = [UInt8](repeating: 70, count: width * height)
+        drawReticle(in: &previousLuma, width: width, height: height)
+        drawReticle(in: &currentLuma, width: width, height: height)
+        let previous = try buffer(previousLuma, width: width, height: height)
+        let current = try buffer(currentLuma, width: width, height: height)
         let protection = try ReticleProtection(context: RenderContext.shared())
         let box = ReticlePairBox(), done = DispatchSemaphore(value: 0)
         protection.prepare(previous: previous, current: current) {
@@ -19,9 +23,9 @@ struct SubtitleGuardTests {
         }
         #expect(done.wait(timeout: .now() + 5) == .success)
         let pair = try #require(box.pair)
-        let filled = luma(pair.filledCurrent)
+        let filled = try luma(pair.filledCurrent)
         #expect(filled[360 * width + 632] == 70)
-        #expect(luma(current)[360 * width + 632] == 235)
+        #expect(try luma(current)[360 * width + 632] == 235)
         #expect(filled[360 * width + 640] == 70)
         let plain = try buffer([UInt8](repeating: 56, count: width * height), width: width, height: height)
         let output = OfflineFrameGenHarness.Box()
@@ -29,13 +33,11 @@ struct SubtitleGuardTests {
             output.value = $0; done.signal()
         }
         #expect(done.wait(timeout: .now() + 5) == .success)
-        let restored = luma(try #require(output.value))
+        let restored = try luma(#require(output.value))
         #expect(restored[360 * width + 632] == 235)
         #expect(restored[360 * width + 640] == 56)
         #expect(restored[10 * width + 10] == 56)
     }
-
-    private final class ReticlePairBox: @unchecked Sendable { var pair: ReticleProtection.Pair? }
 
     @Test func characterClothingIsNotACornerMeter() throws {
         let width = 1920, height = 1080
@@ -47,16 +49,17 @@ struct SubtitleGuardTests {
 
     @Test func subtitleProtectionDoesNotCopyAMovingObjectNextToStableText() throws {
         let width = 64, height = 32
-        var a = [UInt8](repeating: 45, count: width * height), b = a
+        var previousLuma = [UInt8](repeating: 45, count: width * height)
+        var currentLuma = previousLuma
         var generated = [UInt8](repeating: 56, count: width * height)
         for y in 12..<20 {
-            for x in 24..<28 { a[y * width + x] = 235; b[y * width + x] = 235 }
-            for x in 30..<34 { a[y * width + x] = 20 }
-            for x in 28..<32 { b[y * width + x] = 20 }
+            for x in 24..<28 { previousLuma[y * width + x] = 235; currentLuma[y * width + x] = 235 }
+            for x in 30..<34 { previousLuma[y * width + x] = 20 }
+            for x in 28..<32 { currentLuma[y * width + x] = 20 }
             for x in 29..<33 { generated[y * width + x] = 20 }
         }
-        let output = try apply(buffer(a), buffer(b), buffer(generated), regions: [SIMD4(0, 0, 1, 1)])
-        let pixels = luma(output)
+        let output = try apply(buffer(previousLuma), buffer(currentLuma), buffer(generated), regions: [SIMD4(0, 0, 1, 1)])
+        let pixels = try luma(output)
         #expect(pixels[15 * width + 28] == generated[15 * width + 28])
         #expect(pixels[15 * width + 26] == 235)
     }
@@ -64,33 +67,33 @@ struct SubtitleGuardTests {
     @Test(arguments: [false, true], [1280, 1920])
     func stableCornerMeterIsRestoredWithoutHoldingItsMovingBackground(tenBit: Bool, width: Int) throws {
         let height = width * 9 / 16
-        var a = [UInt8](repeating: 45, count: width * height)
-        var b = [UInt8](repeating: 85, count: width * height)
+        var previousLuma = [UInt8](repeating: 45, count: width * height)
+        var currentLuma = [UInt8](repeating: 85, count: width * height)
         let generated = [UInt8](repeating: 60, count: width * height)
         let left = width / 30, right = width / 9, top = height / 28, bottom = height / 20
         for y in top..<bottom {
             for x in left..<right {
                 let value: UInt8 = y < top + 2 || y >= bottom - 2 || x < left + 2 || x >= right - 2 ? 30 : 145
-                a[y * width + x] = value; b[y * width + x] = value
+                previousLuma[y * width + x] = value; currentLuma[y * width + x] = value
             }
         }
         for y in bottom..<(bottom + 4) {
             for x in left..<(left + (right - left) / 3) {
-                b[y * width + x] = 30
+                currentLuma[y * width + x] = 30
             }
         }
-        let previous = try buffer(a, width: width, height: height, tenBit: tenBit)
-        let current = try buffer(b, width: width, height: height, tenBit: tenBit)
+        let previous = try buffer(previousLuma, width: width, height: height, tenBit: tenBit)
+        let current = try buffer(currentLuma, width: width, height: height, tenBit: tenBit)
         let plain = try buffer(generated, width: width, height: height, tenBit: tenBit)
         let regions = HUDDetector.detect(previous: previous, current: current)
         try #require(!regions.isEmpty)
         let output = try apply(previous, current, plain, regions: [], hudRegions: regions)
-        let pixels = luma(output)
+        let pixels = try luma(output)
         var changes = 0, wrongMeterPixels = 0
         for y in 0..<height {
             for x in 0..<width {
                 if x >= left && x < right && y >= top && y < bottom {
-                    if pixels[y * width + x] != b[y * width + x] { wrongMeterPixels += 1 }
+                    if pixels[y * width + x] != currentLuma[y * width + x] { wrongMeterPixels += 1 }
                 } else if pixels[y * width + x] != generated[y * width + x] {
                     changes += 1
                 }
@@ -104,29 +107,29 @@ struct SubtitleGuardTests {
 
     @Test func movingCornerRectangleIsNotAStableHUD() throws {
         let width = 1280, height = 720
-        var a = [UInt8](repeating: 45, count: width * height)
-        var b = a
+        var previousLuma = [UInt8](repeating: 45, count: width * height)
+        var currentLuma = previousLuma
         for y in 26..<40 {
-            for x in 40..<142 { a[y * width + x] = 145 }
-            for x in 80..<182 { b[y * width + x] = 145 }
+            for x in 40..<142 { previousLuma[y * width + x] = 145 }
+            for x in 80..<182 { currentLuma[y * width + x] = 145 }
         }
         #expect(
             HUDDetector.detect(
-                previous: try buffer(a, width: width, height: height),
-                current: try buffer(b, width: width, height: height)
+                previous: try buffer(previousLuma, width: width, height: height),
+                current: try buffer(currentLuma, width: width, height: height)
             ).isEmpty)
     }
 
     @Test func preservesStableGlyphsWithoutChangingPixelsOutsideTheLine() throws {
         let width = 64, height = 32
-        var a = [UInt8](repeating: 45, count: width * height)
-        var b = [UInt8](repeating: 70, count: width * height)
+        var previousLuma = [UInt8](repeating: 45, count: width * height)
+        var currentLuma = [UInt8](repeating: 70, count: width * height)
         var generated = [UInt8](repeating: 56, count: width * height)
-        for y in 12..<20 { for x in 24..<28 { a[y * width + x] = 235; b[y * width + x] = 235 } }
+        for y in 12..<20 { for x in 24..<28 { previousLuma[y * width + x] = 235; currentLuma[y * width + x] = 235 } }
         for y in 13..<21 { for x in 28..<32 { generated[y * width + x] = 180 } }
-        let previous = try buffer(a), current = try buffer(b), plain = try buffer(generated)
+        let previous = try buffer(previousLuma), current = try buffer(currentLuma), plain = try buffer(generated)
         let output = try apply(previous, current, plain, regions: [SIMD4(0.25, 0.25, 0.75, 0.75)])
-        let pixels = luma(output)
+        let pixels = try luma(output)
         for y in 12..<20 { for x in 24..<28 { #expect(pixels[y * width + x] == 235) } }
         for y in 0..<height {
             for x in 0..<width where x < 16 || x >= 48 || y < 8 || y >= 24 {
@@ -137,34 +140,34 @@ struct SubtitleGuardTests {
 
     @Test func movingWhiteDetailDoesNotBecomeAStaticOverlay() throws {
         let width = 64, height = 32
-        var a = [UInt8](repeating: 45, count: width * height)
-        var b = [UInt8](repeating: 70, count: width * height)
+        var previousLuma = [UInt8](repeating: 45, count: width * height)
+        var currentLuma = [UInt8](repeating: 70, count: width * height)
         let generated = [UInt8](repeating: 56, count: width * height)
         for y in 12..<20 {
-            for x in 12..<16 { a[y * width + x] = 235 }
-            for x in 32..<36 { b[y * width + x] = 235 }
+            for x in 12..<16 { previousLuma[y * width + x] = 235 }
+            for x in 32..<36 { currentLuma[y * width + x] = 235 }
         }
-        let previous = try buffer(a), current = try buffer(b), plain = try buffer(generated)
+        let previous = try buffer(previousLuma), current = try buffer(currentLuma), plain = try buffer(generated)
         let output = try apply(previous, current, plain, regions: [SIMD4(0, 0, 1, 1)])
-        #expect(luma(output) == generated)
+        #expect(try luma(output) == generated)
     }
 
     @Test(arguments: [false, true]) func reticleArmsArePreservedWithoutHoldingTheCentreBackground(tenBit: Bool) throws {
         let width = 1920, height = 1080
-        var a = [UInt8](repeating: 45, count: width * height)
-        var b = [UInt8](repeating: 70, count: width * height)
+        var previousLuma = [UInt8](repeating: 45, count: width * height)
+        var currentLuma = [UInt8](repeating: 70, count: width * height)
         let generated = [UInt8](repeating: 56, count: width * height)
-        drawReticle(in: &a, width: width)
-        drawReticle(in: &b, width: width)
-        let previous = try buffer(a, width: width, height: height, tenBit: tenBit)
-        let current = try buffer(b, width: width, height: height, tenBit: tenBit)
+        drawReticle(in: &previousLuma, width: width)
+        drawReticle(in: &currentLuma, width: width)
+        let previous = try buffer(previousLuma, width: width, height: height, tenBit: tenBit)
+        let current = try buffer(currentLuma, width: width, height: height, tenBit: tenBit)
         let plain = try buffer(generated, width: width, height: height, tenBit: tenBit)
         let regions = CrosshairDetector.regions(previous: previous, current: current)
         #expect(regions.count == 3)
         let output = try apply(previous, current, plain, regions: [])
         #expect(CVPixelBufferGetPixelFormatType(output) == CVPixelBufferGetPixelFormatType(current))
         #expect(ColourTags.read(output) == ColourTags.read(current))
-        let pixels = luma(output)
+        let pixels = try luma(output)
         #expect(pixels[540 * width + 950] == 235)
         #expect(pixels[540 * width + 970] == 235)
         #expect(pixels[550 * width + 960] == 235)
@@ -182,47 +185,44 @@ struct SubtitleGuardTests {
 
     @Test func movingBrightCentreObjectDoesNotTriggerReticleProtection() throws {
         let width = 1920, height = 1080
-        var a = [UInt8](repeating: 45, count: width * height)
-        var b = [UInt8](repeating: 70, count: width * height)
+        var previousLuma = [UInt8](repeating: 45, count: width * height)
+        var currentLuma = [UInt8](repeating: 70, count: width * height)
         for y in 530..<550 {
-            for x in 950..<970 { a[y * width + x] = 235 }
-            for x in 958..<978 { b[y * width + x] = 235 }
+            for x in 950..<970 { previousLuma[y * width + x] = 235 }
+            for x in 958..<978 { currentLuma[y * width + x] = 235 }
         }
-        let previous = try buffer(a, width: width, height: height)
-        let current = try buffer(b, width: width, height: height)
-        #expect(CrosshairDetector.regions(previous: previous, current: current).isEmpty)
-        a = [UInt8](repeating: 45, count: width * height)
-        b = [UInt8](repeating: 70, count: width * height)
-        drawReticle(in: &a, width: width)
-        drawReticle(in: &b, width: width, shift: 8)
-        #expect(
-            CrosshairDetector.regions(
-                previous: try buffer(a, width: width, height: height),
-                current: try buffer(b, width: width, height: height)
-            ).isEmpty)
-        a = [UInt8](repeating: 45, count: width * height)
-        b = [UInt8](repeating: 70, count: width * height)
-        drawReticle(in: &a, width: width)
-        drawReticle(in: &b, width: width)
-        for y in 539..<541 { for x in 945..<975 { a[y * width + x] = 235; b[y * width + x] = 235 } }
-        for y in 540..<555 { for x in 959..<961 { a[y * width + x] = 235; b[y * width + x] = 235 } }
-        #expect(
-            CrosshairDetector.regions(
-                previous: try buffer(a, width: width, height: height),
-                current: try buffer(b, width: width, height: height)
-            ).isEmpty)
+        #expect(try crosshairRegions(previousLuma, currentLuma, width: width, height: height).isEmpty)
+        previousLuma = [UInt8](repeating: 45, count: width * height)
+        currentLuma = [UInt8](repeating: 70, count: width * height)
+        drawReticle(in: &previousLuma, width: width)
+        drawReticle(in: &currentLuma, width: width, shift: 8)
+        #expect(try crosshairRegions(previousLuma, currentLuma, width: width, height: height).isEmpty)
+        previousLuma = [UInt8](repeating: 45, count: width * height)
+        currentLuma = [UInt8](repeating: 70, count: width * height)
+        drawReticle(in: &previousLuma, width: width)
+        drawReticle(in: &currentLuma, width: width)
+        for y in 539..<541 { for x in 945..<975 { previousLuma[y * width + x] = 235; currentLuma[y * width + x] = 235 } }
+        for y in 540..<555 { for x in 959..<961 { previousLuma[y * width + x] = 235; currentLuma[y * width + x] = 235 } }
+        #expect(try crosshairRegions(previousLuma, currentLuma, width: width, height: height).isEmpty)
     }
 
     @Test func reticleDetectionScalesTo720pAndAbstainsWhenAnArmIsMissing() throws {
         let width = 1280, height = 720
-        var a = [UInt8](repeating: 45, count: width * height)
-        var b = [UInt8](repeating: 70, count: width * height)
-        drawReticle(in: &a, width: width, height: height)
-        drawReticle(in: &b, width: width, height: height)
-        let previous = try buffer(a, width: width, height: height)
-        #expect(CrosshairDetector.regions(previous: previous, current: try buffer(b, width: width, height: height)).count == 3)
-        for y in 359..<361 { for x in 643..<650 { b[y * width + x] = 70 } }
-        #expect(CrosshairDetector.regions(previous: previous, current: try buffer(b, width: width, height: height)).isEmpty)
+        var previousLuma = [UInt8](repeating: 45, count: width * height)
+        var currentLuma = [UInt8](repeating: 70, count: width * height)
+        drawReticle(in: &previousLuma, width: width, height: height)
+        drawReticle(in: &currentLuma, width: width, height: height)
+        #expect(try crosshairRegions(previousLuma, currentLuma, width: width, height: height).count == 3)
+        for y in 359..<361 { for x in 643..<650 { currentLuma[y * width + x] = 70 } }
+        #expect(try crosshairRegions(previousLuma, currentLuma, width: width, height: height).isEmpty)
+    }
+
+    private final class ReticlePairBox: @unchecked Sendable { var pair: ReticleProtection.Pair? }
+
+    private func crosshairRegions(_ previousLuma: [UInt8], _ currentLuma: [UInt8], width: Int, height: Int) throws -> [SIMD4<Float>] {
+        CrosshairDetector.regions(
+            previous: try buffer(previousLuma, width: width, height: height),
+            current: try buffer(currentLuma, width: width, height: height))
     }
 
     private func drawReticle(in pixels: inout [UInt8], width: Int, height: Int = 1080, shift: Int = 0) {
@@ -236,13 +236,13 @@ struct SubtitleGuardTests {
     }
 
     private func apply(
-        _ a: CVPixelBuffer, _ b: CVPixelBuffer, _ generated: CVPixelBuffer,
+        _ previous: CVPixelBuffer, _ current: CVPixelBuffer, _ generated: CVPixelBuffer,
         regions: [SIMD4<Float>], hudRegions: [SIMD4<Float>] = []
     ) throws -> CVPixelBuffer {
         let blender = try FrameBlender(context: RenderContext.shared())
         let result = OfflineFrameGenHarness.Box()
         let finished = DispatchSemaphore(value: 0)
-        blender.keepSubtitles(previous: a, current: b, generated: generated, regions: regions, hudRegions: hudRegions) { output in
+        blender.keepSubtitles(previous: previous, current: current, generated: generated, regions: regions, hudRegions: hudRegions) { output in
             result.value = output
             finished.signal()
         }
@@ -255,7 +255,7 @@ struct SubtitleGuardTests {
             let frame = try PixelFormatTests.frame(width: width, height: height, y: 64, c: 512)
             CVPixelBufferLockBaseAddress(frame, [])
             defer { CVPixelBufferUnlockBaseAddress(frame, []) }
-            let base = CVPixelBufferGetBaseAddressOfPlane(frame, 0)!
+            let base = try #require(CVPixelBufferGetBaseAddressOfPlane(frame, 0))
             let stride = CVPixelBufferGetBytesPerRowOfPlane(frame, 0)
             for row in 0..<height {
                 let pixels = base.advanced(by: row * stride).assumingMemoryBound(to: UInt16.self)
@@ -264,15 +264,15 @@ struct SubtitleGuardTests {
             return frame
         }
         let bytes = Data(y + [UInt8](repeating: 128, count: y.count / 2))
-        return try #require(OfflineFrameGenHarness.makeBuffer(bytes, w: width, h: height))
+        return try #require(OfflineFrameGenHarness.makeBuffer(bytes, width: width, height: height))
     }
 
-    private func luma(_ buffer: CVPixelBuffer) -> [UInt8] {
+    private func luma(_ buffer: CVPixelBuffer) throws -> [UInt8] {
         CVPixelBufferLockBaseAddress(buffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
         let width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer)
         let stride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
-        let base = CVPixelBufferGetBaseAddressOfPlane(buffer, 0)!.assumingMemoryBound(to: UInt8.self)
+        let base = try #require(CVPixelBufferGetBaseAddressOfPlane(buffer, 0)).assumingMemoryBound(to: UInt8.self)
         if PixelFormats.is10Bit420(buffer) {
             return (0..<height).flatMap { y in
                 let row = UnsafeRawPointer(base + y * stride).assumingMemoryBound(to: UInt16.self)

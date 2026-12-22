@@ -3,13 +3,14 @@ import CoreVideo
 import Darwin
 import Foundation
 import Testing
-@testable import Framelift
+@testable import Presentation
+@testable import RemotePlay
 
 struct AppleLLFITeardownTests {
     @Test(.enabled(if: AppleLLFIInterpolator.isSupported))
     func releasesInterpolatorFromVideoToolboxCompletion() throws {
         let frame = try #require(
-            OfflineFrameGenHarness.makeBuffer(Data(repeating: 128, count: 1280 * 720 * 3 / 2), w: 1280, h: 720))
+            OfflineFrameGenHarness.makeBuffer(Data(repeating: 128, count: 1280 * 720 * 3 / 2), width: 1280, height: 720))
         let owner = Owner()
         CVBufferSetAttachment(frame, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
         CVBufferSetAttachment(frame, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
@@ -59,9 +60,9 @@ struct AppleLLFITeardownTests {
 
         func submit(_ frame: CVPixelBuffer, submitted: DispatchSemaphore, finished: DispatchSemaphore) {
             interpolator?.interpolate(previous: frame, current: frame) { result in
-                self.producedFrame = !result.frames.isEmpty
-                self.processingError = result.error
-                self.preservedColourTags = result.frames.first.map { ColourTags.read($0) == ColourTags.read(frame) } ?? false
+                self.producedFrame = result.frame != nil
+                self.processingError = result.failure?.description
+                self.preservedColourTags = result.frame.map { ColourTags.read($0) == ColourTags.read(frame) } ?? false
                 self.releasedAfterSubmission = submitted.wait(timeout: .now() + 2) == .success
                 self.interpolator = nil
                 finished.signal()

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import Foundation
 import Testing
+@testable import Controllers
 @testable import Framelift
 
 struct ControllerSetupTests {

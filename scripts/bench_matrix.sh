@@ -1,21 +1,35 @@
 #!/bin/zsh
 # Motion60 on-screen benchmark matrix (no PS5 needed). Run with the Mac unlocked and the target
 # display awake; it keeps the display on while it runs. ~12 min (add --long for the 30-min run).
+# Exits 1 when any run misses its targets or does not finish.
 #   zsh scripts/bench_matrix.sh [--long] [OUT_DIR]
 set -euo pipefail
-ROOT=${0:A:h}/..
+ROOT=${0:A:h:h}
 APP=$ROOT/dist/Motion60.app
+BIN=$APP/Contents/MacOS/Framelift
 LONG=0
 [[ ${1:-} == --long ]] && { LONG=1; shift }
-OUT=${${1:-$ROOT/bench-results/$(date +%Y%m%d-%H%M%S)}:A}
+# Two steps: zsh turns the '-' of a literal inside a nested ${${1:-...}:A} into its internal dash token.
+OUT=${1:-$ROOT/bench-results/$(date +%Y%m%d-%H%M%S)}
+OUT=${OUT:A}
 mkdir -p $OUT
-[[ -d $APP ]] || zsh $ROOT/scripts/bundle_app.sh
+# Always rebuild: a bundle left over from an older checkout would otherwise be measured silently.
+zsh $ROOT/scripts/bundle_app.sh
+plist_value() { /usr/libexec/PlistBuddy -c "Print :$1" $APP/Contents/Info.plist }
+{
+  print -r -- "commit   $(git -C $ROOT describe --always --dirty 2>/dev/null || print unknown)"
+  print -r -- "version  $(plist_value CFBundleShortVersionString) ($(plist_value CFBundleVersion))"
+  print -r -- "binary   sha256 $(shasum -a 256 $BIN | cut -d' ' -f1)"
+  print -r -- "macOS    $(sw_vers -productVersion) ($(sw_vers -buildVersion))"
+  pmset -g therm
+} | tee $OUT/build.txt
 caffeinate -d -i -w $$ &
+failed=()
+# `open` returns its own status, so run the executable itself to get 0 (pass) or 3 (missed targets).
 run() {
   local name=$1; shift
   print "== $name"
-  open -W -n $APP --args --bench --seconds 30 --out $OUT/$name "$@"
-  sed -n 5,9p $OUT/$name/summary.txt
+  $BIN --bench --seconds 30 --out $OUT/$name "$@" || failed+=($name)
 }
 run balanced-metal     --mode balanced --scene mixed --interp metal
 run balanced-apple     --mode balanced --scene mixed --interp apple
@@ -29,8 +43,10 @@ run loss-1pct          --mode balanced --scene mixed --loss 0.01 --burst 0.02
 run hud-race           --mode balanced --scene hud
 run lock60-compare     --mode balanced --scene mixed --lock60 1
 if (( LONG )); then
-  print "== stability-30min"
-  open -W -n $APP --args --bench --mode balanced --scene mixed --seconds 1800 --out $OUT/stability-30min
-  sed -n 5,9p $OUT/stability-30min/summary.txt
+  run stability-30min  --mode balanced --scene mixed --seconds 1800
 fi
 print "Results: $OUT"
+if (( ${#failed} )); then
+  print -u2 -- "Missed targets or did not finish: ${failed[*]}"
+  exit 1
+fi

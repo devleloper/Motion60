@@ -21,7 +21,16 @@ export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 
 ## Code layout
 
-See `Sources/` for the modules and their interfaces.
+Each folder in `Sources/` is a SwiftPM target. A target can only use the targets listed after "uses":
+
+- `FrameliftCore`: the C and C++ Remote Play core on chiaki-ng.
+- `RemotePlay`: stream settings, the contracts between modules, diagnostics, the session, video decoding and audio. No AppKit. Uses FrameliftCore.
+- `Presentation`: Metal presentation, frame generation, frame pacing, the stream window and the shaders. Uses RemotePlay.
+- `Controllers`: game controllers, DualSense feedback and Bluetooth pairing. Uses RemotePlay.
+- `Benchmarks`: the `--bench`, `--quality` and `--upscale` modes. Uses RemotePlay and Presentation.
+- `Framelift`: the app: windows, settings and the stream coordinator. Uses all of the above.
+
+What one target uses from another is declared `package`, not `public`.
 
 ## Tests
 
@@ -38,7 +47,7 @@ The C and C++ core has extra test scripts in `Tests/`:
 
 ## Shaders
 
-The Metal shaders live in `Sources/Framelift/Render/Shaders/*.metal` and are compiled at run time. `Sources/Framelift/Render/ShaderSources.swift` holds an inline copy that the app uses when the shader folder is missing. After you edit a `.metal` file, regenerate it:
+The Metal shaders live in `Sources/Presentation/Shaders/*.metal` and are compiled at run time. `Sources/Presentation/ShaderSources.swift` holds an inline copy that the app uses when the shader folder is missing. After you edit a `.metal` file, regenerate it:
 
 ```bash
 scripts/gen_inline_shaders.sh

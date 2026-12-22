@@ -2,10 +2,11 @@
 set -eu
 cd "$(dirname "$0")/.."
 mkdir -p build/psn-lifecycle
+BREW=$(brew --prefix)
 xcrun clang -O1 -g -fsanitize=address,undefined -Wno-deprecated-declarations \
-    -Ibuild/chiaki-dist/include -I/opt/homebrew/opt/json-c/include \
-    -I/opt/homebrew/opt/miniupnpc/include -I/opt/homebrew/opt/libevent/include \
-    -Ithird_party/chiaki-ng/third-party/curl/include -I/opt/homebrew/opt/openssl@3/include \
+    -Ibuild/chiaki-dist/include -I"$BREW/opt/json-c/include" \
+    -I"$BREW/opt/miniupnpc/include" -I"$BREW/opt/libevent/include" \
+    -Ithird_party/chiaki-ng/third-party/curl/include -I"$BREW/opt/openssl@3/include" \
     Tests/psn_lifecycle_test.c \
     build/chiaki-dist/lib/libchiaki.a build/chiaki-dist/lib/libcurl.a \
     build/chiaki-dist/lib/libprotobuf-nanopb.a build/chiaki-dist/lib/libjerasure.a \

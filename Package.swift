@@ -39,22 +39,56 @@ let package = Package(
                 .linkedFramework("Security"),
             ]
         ),
-        .executableTarget(
-            name: "Framelift",
+        // Swift targets, lowest layer first. Each one imports only the targets in its dependencies.
+        .target(
+            name: "RemotePlay",
             dependencies: ["FrameliftCore"],
-            path: "Sources/Framelift",
-            resources: [.copy("Render/Shaders"), .copy("App/DualSensePairing.usdz")],
             swiftSettings: [.swiftLanguageMode(.v5)],
             linkerSettings: [
-                .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"]),
+                .linkedFramework("VideoToolbox"),
+                .linkedFramework("AVFoundation"),
+            ]
+        ),
+        .target(
+            name: "Presentation",
+            dependencies: ["RemotePlay"],
+            resources: [.copy("Shaders")],
+            swiftSettings: [.swiftLanguageMode(.v5)],
+            linkerSettings: [
                 .linkedFramework("VideoToolbox"),
                 .linkedFramework("MetalFX"),
                 .linkedFramework("Metal"),
                 .linkedFramework("QuartzCore"),
+                .linkedFramework("AVFoundation"),
+            ]
+        ),
+        .target(
+            name: "Controllers",
+            dependencies: ["RemotePlay"],
+            swiftSettings: [.swiftLanguageMode(.v5)],
+            linkerSettings: [
                 .linkedFramework("GameController"),
                 .linkedFramework("IOBluetooth"),
-                .linkedFramework("AVFoundation"),
                 .linkedFramework("CoreHaptics"),
+            ]
+        ),
+        .target(
+            name: "Benchmarks",
+            dependencies: ["RemotePlay", "Presentation"],
+            swiftSettings: [.swiftLanguageMode(.v5)],
+            linkerSettings: [
+                .linkedFramework("VideoToolbox"),
+                .linkedFramework("Metal"),
+            ]
+        ),
+        .executableTarget(
+            name: "Framelift",
+            dependencies: ["RemotePlay", "Presentation", "Controllers", "Benchmarks"],
+            resources: [.copy("DualSensePairing.usdz")],
+            swiftSettings: [.swiftLanguageMode(.v5)],
+            linkerSettings: [
+                .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"]),
+                .linkedFramework("AVFoundation"),
             ]
         ),
         .target(
@@ -65,7 +99,7 @@ let package = Package(
         ),
         .testTarget(
             name: "FrameliftTests",
-            dependencies: ["Framelift", "MotionBenchmarkSupport"],
+            dependencies: ["RemotePlay", "Presentation", "Controllers", "Benchmarks", "Framelift", "MotionBenchmarkSupport"],
             path: "Tests/FrameliftTests"
         ),
     ],

@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a problem with Framelift.
+description: Report a problem with Motion60.
 labels: [bug]
 body:
   - type: textarea
@@ -18,8 +18,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: Framelift version or commit
-      description: See Framelift › About Framelift.
+      label: Motion60 version or commit
+      description: See Motion60 › About Motion60.
     validations:
       required: true
   - type: input

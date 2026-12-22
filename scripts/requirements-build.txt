@@ -1,0 +1,21 @@
+# Python tools that generate the nanopb code compiled into libchiaki. Exact versions and the PyPI
+# sha256 of every macOS wheel, so a new or replaced release cannot change the build.
+grpcio==1.86.1 \
+    --hash=sha256:6ed30d31ce8d55c454e6296412da6f2510e30c06a411e621c0596d550b433db4 \
+    --hash=sha256:7ceed042558c4f8fffe819f3b12c1913d12b0ffc095b970ae69ba5ef9e3469cd \
+    --hash=sha256:949cfce36daa84449d7b2a65ef3972a0a24b185a4f0da7e673a4e6445d9d076a \
+    --hash=sha256:4f36d0b731a598db5225d8dc35af42d64b20b2868a8f92fc1c288e33a02d2e2a \
+    --hash=sha256:ad19465c144961cb1a1858917ad73e1afb9ed303d67a9d3dbb91e34bca5e1c4c \
+    --hash=sha256:5e2d878dc7f60798be1f10d5a8b5cac781cb5b7a9f8ca09ebdec58db3490b3f4
+grpcio-tools==1.86.1 \
+    --hash=sha256:522d2d84548c9629e16740c2a678172a140b2f81d6d9abffd9b02f953973f155 \
+    --hash=sha256:1a56fc2578a5af98622ea0d2642c7a17c9deeb03350b9c96a84d370f9b2636ca \
+    --hash=sha256:00c775c56dba1ee6166d8e96ef11e8b5671812e8f45e2b9def0bb9371c87a341 \
+    --hash=sha256:60e7e1095455b2b1a555afed934ee6c91062d7b50814439cb3e25bbd44c03410 \
+    --hash=sha256:1458cd2ed075ed7a351526e25a1a2899f1fec0260acdeddddce484e60e10b254 \
+    --hash=sha256:f83bf4b3a9c56a14e251c88044f224a4fb2b95302699399311b9eedbef27da9a
+protobuf==7.37.1 \
+    --hash=sha256:e68478a816f168492354ee05fea56fd114ecf3d19014a9e8bd2afb15ecb82713 \
+    --hash=sha256:4bd055200f6efc2ce1a7bdfc73c9849092b2c12b3a3f6be4d39cc1d1c4a7331d
+typing-extensions==4.16.0 \
+    --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8

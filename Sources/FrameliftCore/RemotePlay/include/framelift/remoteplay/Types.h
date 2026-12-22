@@ -26,8 +26,8 @@ using AccountId = std::array<std::uint8_t, 8>;
 std::optional<std::uint32_t> parsePairingPin(std::string_view);
 bool validHost(std::string_view) noexcept; // IPv4 or DNS hostname; no URL/userinfo/path/port.
 
-// 64 is the required FFmpeg input padding at the audited API. Consumers using
-// another ABI must static_assert against AV_INPUT_BUFFER_PADDING_SIZE.
+// 64 is FFmpeg's required input padding in the pinned version. Consumers built against
+// another FFmpeg must static_assert against AV_INPUT_BUFFER_PADDING_SIZE.
 class PaddedBytes {
 public:
     static constexpr std::size_t Padding = 64;

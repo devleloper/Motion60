@@ -4,7 +4,7 @@
 
 **2K and 4K output.** End the stream with Esc. On the main panel choose "2K · 30 → 60 FPS" for a game running at 30 FPS, or "2K · 60 FPS from PS5" for a game with its own 60 FPS mode. Both profiles select full screen, MetalFX, stats and "60 Hz pacing". Connect again. Expect 1920×1080 → 2560×1440 on screen. The presets below change only stream and processing settings. A separate "Stream → Mac output" choice offers a 4K option. The resolution sets the size of the Metal texture. The monitor's physical display mode is chosen in macOS. On smaller displays the picture is scaled down. If smoothness drops, go back to "Screen · pixel-exact". When the game is hidden, the main panel marks the last visible reading, and the CSV keeps the hidden intervals too.
 
-**New check for 120 Hz monitors.** Turn on "60 Hz pacing" before connecting. It is an experimental request for 60 present calls per second. If things get worse, clear the checkbox and connect again. The ⇧⌘O stats show the input frame size and the output Metal texture size. The texture size can differ from the signal resolution on the cable. To compare, record two 30-second sessions with the game window open. Export a report after each session. In the CSV, window_visible reflects window visibility as reported by macOS, submitted_fps the frames submitted for display, displayed_fps the confirmed presents, panel_hz the monitor's mode refresh rate, and refresh_hz the scheduler period converted to Hz.
+**On 120 Hz monitors.** Turn on "60 Hz pacing" before connecting. It is an experimental request for 60 present calls per second. If things get worse, clear the checkbox and connect again. The ⇧⌘O stats show the input frame size and the output Metal texture size. The texture size can differ from the signal resolution on the cable. To compare, record two 30-second sessions with the game window open. Export a report after each session. In the CSV, window_visible reflects window visibility as reported by macOS, submitted_fps the frames submitted for display, displayed_fps the confirmed presents, panel_hz the monitor's mode refresh rate, and refresh_hz the scheduler period converted to Hz.
 
 A PS5 Remote Play client for Apple Silicon Macs. For games running at 30 FPS it is designed to show up to 60 frames per second using Apple VideoToolbox interpolation. The picture is output through Metal to the chosen screen. The starting profile for a Mac mini M4 Pro requests 1080p at 30 FPS and turns on MetalFX when interpolation is available.
 
@@ -14,11 +14,7 @@ A PS5 Remote Play client for Apple Silicon Macs. For games running at 30 FPS it 
 
 1. Download `Motion60-1.4.1-macOS-arm64.zip` from the [GitHub Releases page](https://github.com/devleloper/Motion60/releases).
 2. Unzip it and move `Motion60.app` to Applications.
-3. The app is signed ad hoc and not notarized. On first launch, right-click the app and choose **Open**, or run:
-
-```zsh
-xattr -dr com.apple.quarantine /Applications/Motion60.app
-```
+3. Open Motion60. The app is signed ad hoc and not notarized, so macOS blocks the first launch: approve it under **System Settings › Privacy & Security › Open Anyway**.
 
 Requires an Apple Silicon Mac with macOS 26 or later (macOS 27 recommended).
 
@@ -28,6 +24,8 @@ Requires an Apple Silicon Mac with macOS 26 or later (macOS 27 recommended).
 2. Install [Xcode](https://developer.apple.com/xcode/) with the macOS 26 SDK or later and open it once to finish setup. You will need [Homebrew](https://brew.sh/). The first build needs an internet connection. Quit Framelift and Motion60 if they are running.
 3. Unzip the whole archive. Open Terminal, type `zsh` followed by a space, drag the `Install.command` file from the unzipped folder into the window and press Enter. The installer copies the sources and Git to `~/Development/Github/Framelift`. If a project is already there, the copy goes to a separate `Motion60-1.4.1.XXXXXX` folder in the same directory.
 4. Wait for it to finish. The script checks the tools, installs missing dependencies with Homebrew, creates a local Python environment, downloads the chiaki-ng and Veyra sources at pinned revisions, builds the client and opens `~/Applications/Motion60.app`. A previous Motion60 version with the same identifier is kept alongside. The app is signed locally and not notarized by Apple.
+
+The client links static libraries from these Homebrew versions: json-c 0.19, libevent 2.1.13_1, miniupnpc 2.3.5, openssl@3 3.5.9 and opus 1.6.1. If Homebrew has linked a different version, the build stops and names it. Install the listed version, or, after a deliberate upgrade, update `BREW_LIBRARIES` in `scripts/build_chiaki.sh`.
 
 To rebuild after an error, use the path the installer printed on the "Rebuild" line. For the default folder, the command is:
 
@@ -75,7 +73,7 @@ The synthetic check before connecting evaluates only the generator. At each reso
 
 ## Source code and testing
 
-The `main` branch is based on [Framelift v1.0.5](https://github.com/talha90a1/framelift/tree/v1.0.5), commit `365013083b3b65240fd9b9a1245aeeff281e4b58`. The archive includes a local Git repository with history up to that commit and an `upstream` remote. To compare: `git diff v1.0.5..HEAD`. The original README is available via `git show v1.0.5:README.md`. The internal SwiftPM target and the executable are still named `Framelift`. Auto-update from the original project is disabled.
+The `main` branch is based on [Framelift v1.0.5](https://github.com/talha90a1/framelift/tree/v1.0.5), commit `365013083b3b65240fd9b9a1245aeeff281e4b58`. The archive includes a local Git repository with history up to that commit and an `upstream` remote. To compare: `git diff v1.0.5..HEAD`. The original README is available via `git show v1.0.5:README.md`. The app's SwiftPM target and the executable are still named `Framelift`. Auto-update from the original project is disabled.
 
 On Linux with Swift 6.2, 64 tests of the portable logic passed. A C++ video delivery test also passed under AddressSanitizer and UndefinedBehaviorSanitizer. Reproducing the checks from the project root requires Swift 6, Python 3 and a C++20 compiler.
 
@@ -84,6 +82,6 @@ python3 scripts/test_portable.py
 sh Tests/video_delivery_test.sh asan
 ```
 
-On a Mac, after building, you can run `xcrun swift test --no-parallel`. The separate GPU filter tests run with `xcrun swift test --filter SharpUpscalingTests`. The macOS workflow in GitHub Actions runs only manually. Publishing or uploading the project to GitHub is not required for a local build.
+On a Mac, after building, you can run `xcrun swift test --no-parallel`. The separate GPU filter tests run with `xcrun swift test --filter SharpUpscalingTests`. Harnesses that need a PS5 or a recorded clip show as skipped unless their `FRAMELIFT_*` variables are set. The C and C++ core checks are scripts in `Tests/` (for example `sh Tests/video_delivery_test.sh tsan` or `sh Tests/core_sanitize.sh asan 20 5`); `core_sanitize.sh` and `core_smoke.sh` send a discovery broadcast on the local network. GitHub Actions builds the app and runs the Swift and C core tests on every push to `main` and every pull request. Publishing or uploading the project to GitHub is not required for a local build.
 
 Changes are listed in [CHANGELOG.md](CHANGELOG.md). License: [AGPL-3.0-only](LICENSE). Third-party components are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Motion60 is an independent modification. PlayStation, PS5 and DualSense are trademarks of Sony Interactive Entertainment.

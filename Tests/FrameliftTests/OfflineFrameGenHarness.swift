@@ -8,63 +8,71 @@ import Foundation
 import ImageIO
 import Metal
 import Testing
-@testable import Framelift
+@testable import Presentation
+@testable import RemotePlay
 
 @Suite struct OfflineFrameGenHarness {
-    @Test func renderPairs() throws {
+    static let hasClipAndOutput = ProcessInfo.processInfo.environment["FRAMELIFT_CLIP"] != nil
+        && ProcessInfo.processInfo.environment["FRAMELIFT_OUT"] != nil
+
+    @Test(.enabled(if: hasClipAndOutput, "Needs a recording in FRAMELIFT_CLIP and an output folder in FRAMELIFT_OUT"))
+    func renderPairs() throws {
         let env = ProcessInfo.processInfo.environment
-        guard let clip = env["FRAMELIFT_CLIP"], let out = env["FRAMELIFT_OUT"] else { return }
-        let frames = (env["FRAMELIFT_FRAMES"] ?? "0").split(separator: ",").compactMap { Int($0) }
-        let expectReticle = Set((env["FRAMELIFT_RETICLE_FRAMES"] ?? "").split(separator: ",").compactMap { Int($0) })
-        let expectNoReticle = Set((env["FRAMELIFT_NO_RETICLE_FRAMES"] ?? "").split(separator: ",").compactMap { Int($0) })
-        let expectNoText = Set((env["FRAMELIFT_NO_SUBTITLE_FRAMES"] ?? "").split(separator: ",").compactMap { Int($0) })
-        let (w, h) = (1920, 1080)
+        let clip = try #require(env["FRAMELIFT_CLIP"]), out = try #require(env["FRAMELIFT_OUT"])
+        func frameList(_ key: String, default fallback: String = "") -> [Int] {
+            (env[key] ?? fallback).split(separator: ",").compactMap { Int($0) }
+        }
+        let frames = frameList("FRAMELIFT_FRAMES", default: "0")
+        let expectReticle = Set(frameList("FRAMELIFT_RETICLE_FRAMES"))
+        let expectNoReticle = Set(frameList("FRAMELIFT_NO_RETICLE_FRAMES"))
+        let expectNoText = Set(frameList("FRAMELIFT_NO_SUBTITLE_FRAMES"))
+        let (width, height) = (1920, 1080)
         try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
 
         if env["FRAMELIFT_DETECT_ONLY"] == "1" {
-            for k in frames {
-                let pair = try Self.decode(clip: clip, from: k, count: 2, w: w, h: h)
+            for index in frames {
+                let pair = try Self.decode(clip: clip, from: index, count: 2, width: width, height: height)
                 try #require(pair.count == 2)
                 let regions = CrosshairDetector.regions(previous: pair[0], current: pair[1])
-                if expectReticle.contains(k) { #expect(regions.count == 3) }
-                if expectNoReticle.contains(k) { #expect(regions.isEmpty) }
-                print("reticle detector-only frame \(k): \(regions.count) arms")
+                if expectReticle.contains(index) { #expect(regions.count == 3) }
+                if expectNoReticle.contains(index) { #expect(regions.isEmpty) }
+                print("reticle detector-only frame \(index): \(regions.count) arms")
             }
             return
         }
 
-        let interp = AppleLLFIInterpolator(keepWarm: false)
-        interp.prepare(width: w, height: h)
-        let probe = try #require(Self.decode(clip: clip, from: frames[0], count: 1, w: w, h: h).first)
-        for _ in 0..<200 where !interp.isReady(for: probe) { Thread.sleep(forTimeInterval: 0.05) }
-        try #require(interp.isReady(for: probe))
+        let interpolator = AppleLLFIInterpolator(keepWarm: false)
+        interpolator.prepare(width: width, height: height)
+        let probe = try #require(Self.decode(clip: clip, from: frames[0], count: 1, width: width, height: height).first)
+        for _ in 0..<200 where !interpolator.isReady(for: probe) { Thread.sleep(forTimeInterval: 0.05) }
+        try #require(interpolator.isReady(for: probe))
         let blender = try FrameBlender(context: RenderContext.shared())
 
-        for k in frames {
-            let pair = try Self.decode(clip: clip, from: k, count: 2, w: w, h: h)
+        for index in frames {
+            let pair = try Self.decode(clip: clip, from: index, count: 2, width: width, height: height)
             try #require(pair.count == 2)
             let plainBox = Box(), guardBox = Box()
-            let sem = DispatchSemaphore(value: 0)
-            interp.interpolate(previous: pair[0], current: pair[1]) { r in
-                plainBox.value = r.frames.first; sem.signal()
+            let finished = DispatchSemaphore(value: 0)
+            interpolator.interpolate(previous: pair[0], current: pair[1]) { result in
+                plainBox.value = result.frame; finished.signal()
             }
-            sem.wait()
+            finished.wait()
             let plain = try #require(plainBox.value)
             let regions = try SubtitleDetector.detect(in: pair[1])
             let reticle = CrosshairDetector.regions(previous: pair[0], current: pair[1])
-            if expectReticle.contains(k) { #expect(reticle.count == 3) }
-            if expectNoReticle.contains(k) { #expect(reticle.isEmpty) }
-            print("reticle frame \(k): detected \(reticle)")
-            if expectNoText.contains(k) { #expect(regions.isEmpty) }
+            if expectReticle.contains(index) { #expect(reticle.count == 3) }
+            if expectNoReticle.contains(index) { #expect(reticle.isEmpty) }
+            print("reticle frame \(index): detected \(reticle)")
+            if expectNoText.contains(index) { #expect(regions.isEmpty) }
             let hud = HUDDetector.detect(previous: pair[0], current: pair[1])
             blender.keepSubtitles(previous: pair[0], current: pair[1], generated: plain, regions: regions, hudRegions: hud) { output in
-                guardBox.value = output; sem.signal()
+                guardBox.value = output; finished.signal()
             }
-            sem.wait()
+            finished.wait()
             let guarded = try #require(guardBox.value)
-            print("subtitle frame \(k): detected \(regions)")
+            print("subtitle frame \(index): detected \(regions)")
             try checkSubtitleRegions(plain: plain, guarded: guarded, regions: Array(regions.prefix(5)) + reticle + hud)
-            let name = String(format: "%05d", k)
+            let name = String(format: "%05d", index)
             try Self.png(pair[0], "\(out)/\(name)-a-real.png")
             try Self.png(plain, "\(out)/\(name)-b-plain.png")
             try Self.png(guarded, "\(out)/\(name)-c-guard.png")
@@ -80,16 +88,19 @@ import Testing
             CVPixelBufferUnlockBaseAddress(plain, .readOnly)
         }
         let width = CVPixelBufferGetWidth(plain), height = CVPixelBufferGetHeight(plain)
-        let a = CVPixelBufferGetBaseAddressOfPlane(plain, 0)!.assumingMemoryBound(to: UInt8.self)
-        let b = CVPixelBufferGetBaseAddressOfPlane(guarded, 0)!.assumingMemoryBound(to: UInt8.self)
-        let strideA = CVPixelBufferGetBytesPerRowOfPlane(plain, 0), strideB = CVPixelBufferGetBytesPerRowOfPlane(guarded, 0)
+        let plainLuma = try #require(CVPixelBufferGetBaseAddressOfPlane(plain, 0)).assumingMemoryBound(to: UInt8.self)
+        let guardedLuma = try #require(CVPixelBufferGetBaseAddressOfPlane(guarded, 0)).assumingMemoryBound(to: UInt8.self)
+        let plainStride = CVPixelBufferGetBytesPerRowOfPlane(plain, 0)
+        let guardedStride = CVPixelBufferGetBytesPerRowOfPlane(guarded, 0)
         var outsideChanged = 0, insideChanged = 0
-        for y in 0..<height { for x in 0..<width {
-            guard a[y * strideA + x] != b[y * strideB + x] else { continue }
-            let u = (Double(x) + 0.5) / Double(width), v = (Double(y) + 0.5) / Double(height)
-            let inside = regions.contains { u >= Double($0.x) && u <= Double($0.z) && v >= Double($0.y) && v <= Double($0.w) }
-            if inside { insideChanged += 1 } else { outsideChanged += 1 }
-        } }
+        for y in 0..<height {
+            for x in 0..<width {
+                guard plainLuma[y * plainStride + x] != guardedLuma[y * guardedStride + x] else { continue }
+                let u = (Double(x) + 0.5) / Double(width), v = (Double(y) + 0.5) / Double(height)
+                let inside = regions.contains { u >= Double($0.x) && u <= Double($0.z) && v >= Double($0.y) && v <= Double($0.w) }
+                if inside { insideChanged += 1 } else { outsideChanged += 1 }
+            }
+        }
         #expect(outsideChanged == 0, "\(outsideChanged) luma pixels changed outside detected regions")
         print("subtitle guard: \(insideChanged) pixels changed inside detected lines; \(outsideChanged) outside")
     }
@@ -99,124 +110,147 @@ import Testing
     enum HarnessError: Error { case ffmpeg }
 
     /// Decodes `count` frames starting at index `from` with ffmpeg into IOSurface-backed 420v buffers.
-    static func decode(clip: String, from: Int, count: Int, w: Int, h: Int) throws -> [CVPixelBuffer] {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/ffmpeg")
-        p.arguments = [
+    static func decode(clip: String, from: Int, count: Int, width: Int, height: Int) throws -> [CVPixelBuffer] {
+        let ffmpeg = Process()
+        ffmpeg.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/ffmpeg")
+        ffmpeg.arguments = [
             "-v", "error", "-i", clip, "-vf", "select=gte(n\\,\(from))", "-fps_mode", "passthrough",
             "-frames:v", "\(count)", "-pix_fmt", "nv12", "-f", "rawvideo", "-",
         ]
         let pipe = Pipe()
-        p.standardOutput = pipe
-        try p.run()
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        let frameBytes = w * h * 3 / 2
-        guard p.terminationStatus == 0, data.count >= frameBytes else { throw HarnessError.ffmpeg }
-        return (0..<(data.count / frameBytes)).compactMap { i in
-            makeBuffer(data.subdata(in: i * frameBytes..<(i + 1) * frameBytes), w: w, h: h)
+        ffmpeg.standardOutput = pipe
+        try ffmpeg.run()
+        let raw = pipe.fileHandleForReading.readDataToEndOfFile()
+        ffmpeg.waitUntilExit()
+        let frameBytes = width * height * 3 / 2
+        guard ffmpeg.terminationStatus == 0, raw.count >= frameBytes else { throw HarnessError.ffmpeg }
+        return (0..<(raw.count / frameBytes)).compactMap { index in
+            makeBuffer(raw.subdata(in: index * frameBytes..<(index + 1) * frameBytes), width: width, height: height)
         }
     }
 
-    static func makeBuffer(_ nv12: Data, w: Int, h: Int) -> CVPixelBuffer? {
+    static func makeBuffer(_ nv12: Data, width: Int, height: Int) -> CVPixelBuffer? {
         var buffer: CVPixelBuffer?
-        let attrs: [String: Any] = [kCVPixelBufferIOSurfacePropertiesKey as String: [:], kCVPixelBufferMetalCompatibilityKey as String: true]
-        guard CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, attrs as CFDictionary, &buffer) == kCVReturnSuccess,
+        let attributes: [String: Any] = [
+            kCVPixelBufferIOSurfacePropertiesKey as String: [:], kCVPixelBufferMetalCompatibilityKey as String: true,
+        ]
+        guard CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, attributes as CFDictionary, &buffer) == kCVReturnSuccess,
             let buffer
         else { return nil }
         CVPixelBufferLockBaseAddress(buffer, [])
         defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
-        nv12.withUnsafeBytes { src in
-            let base = src.baseAddress!
+        let copied = nv12.withUnsafeBytes { source -> Bool in
+            guard let base = source.baseAddress, source.count >= width * height * 3 / 2 else { return false }
             for plane in 0..<2 {
-                let dst = CVPixelBufferGetBaseAddressOfPlane(buffer, plane)!
+                guard let destination = CVPixelBufferGetBaseAddressOfPlane(buffer, plane) else { return false }
                 let stride = CVPixelBufferGetBytesPerRowOfPlane(buffer, plane)
-                let rows = plane == 0 ? h : h / 2
-                let offset = plane == 0 ? 0 : w * h
-                for r in 0..<rows { memcpy(dst + r * stride, base + offset + r * w, w) }
+                let rows = plane == 0 ? height : height / 2
+                let offset = plane == 0 ? 0 : width * height
+                for row in 0..<rows { memcpy(destination + row * stride, base + offset + row * width, width) }
             }
+            return true
         }
+        guard copied else { return nil }
         CVBufferSetAttachment(buffer, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
         return buffer
     }
 
     static func png(_ buffer: CVPixelBuffer, _ path: String) throws {
-        let ctx = CIContext()
-        try ctx.writePNGRepresentation(
+        try CIContext().writePNGRepresentation(
             of: CIImage(cvPixelBuffer: buffer), to: URL(fileURLWithPath: path),
-            format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
+            format: .RGBA8, colorSpace: try #require(CGColorSpace(name: CGColorSpace.sRGB)))
+    }
+
+    /// A BGRA render target the CPU can read back.
+    static func presentTarget(width: Int, height: Int, context: RenderContext) throws -> MTLTexture {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+        descriptor.usage = [.renderTarget, .shaderRead]
+        descriptor.storageMode = .shared
+        return try #require(context.device.makeTexture(descriptor: descriptor))
+    }
+
+    /// Runs the app's present pass on `frame` and waits for the GPU.
+    @discardableResult
+    static func present(
+        _ frame: CVPixelBuffer, into target: MTLTexture, encoder: PresentEncoder, context: RenderContext
+    ) throws -> (gpuMs: Double, method: UpscaleMethod) {
+        let commandBuffer = try #require(context.queue.makeCommandBuffer())
+        let encoded = try #require(encoder.encode(frame, into: target, commandBuffer: commandBuffer, hud: nil))
+        commandBuffer.commit()
+        commandBuffer.waitUntilCompleted()
+        withExtendedLifetime(encoded.keep) {}
+        return ((commandBuffer.gpuEndTime - commandBuffer.gpuStartTime) * 1000, encoded.method)
+    }
+
+    static func bgraBytes(_ texture: MTLTexture) -> [UInt8] {
+        let (width, height) = (texture.width, texture.height)
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        texture.getBytes(&bytes, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+        return bytes
+    }
+
+    static func png(_ texture: MTLTexture, _ path: String) throws {
+        let (width, height) = (texture.width, texture.height)
+        let provider = try #require(CGDataProvider(data: Data(bgraBytes(texture)) as CFData))
+        let sRGB = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let image = try #require(
+            CGImage(
+                width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+                space: sRGB,
+                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
+                provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+        let url = URL(fileURLWithPath: path) as CFURL
+        let destination = try #require(CGImageDestinationCreateWithURL(url, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, image, nil)
+        #expect(CGImageDestinationFinalize(destination))
     }
 }
 
 /// Renders one recorded frame through the app's own Metal present shader into BGRA (dev only).
 /// FRAMELIFT_CLIP + FRAMELIFT_COLOUR_FRAME + FRAMELIFT_OUT -> <out>/present-<k>.bgra (1920x1080x4).
 @Suite struct OfflineColourHarness {
-    @Test func renderThroughPresentShader() throws {
+    @Test(.enabled(if: OfflineFrameGenHarness.hasClipAndOutput && ProcessInfo.processInfo.environment["FRAMELIFT_COLOUR_FRAME"] != nil,
+                   "Needs FRAMELIFT_CLIP, FRAMELIFT_OUT and FRAMELIFT_COLOUR_FRAME"))
+    func renderThroughPresentShader() throws {
         let env = ProcessInfo.processInfo.environment
-        guard let clip = env["FRAMELIFT_CLIP"], let out = env["FRAMELIFT_OUT"], let k = env["FRAMELIFT_COLOUR_FRAME"].flatMap(Int.init) else { return }
-        let frame = try #require(OfflineFrameGenHarness.decode(clip: clip, from: k, count: 1, w: 1920, h: 1080).first)
-        let ctx = try RenderContext.shared()
-        let encoder = try PresentEncoder(context: ctx)
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 1920, height: 1080, mipmapped: false)
-        d.usage = [.renderTarget, .shaderRead]
-        d.storageMode = .shared
-        let target = try #require(ctx.device.makeTexture(descriptor: d))
-        let cb = try #require(ctx.queue.makeCommandBuffer())
-        let done = try #require(encoder.encode(frame, into: target, commandBuffer: cb, hud: nil))
-        cb.commit()
-        cb.waitUntilCompleted()
-        withExtendedLifetime(done.keep) {}
-        var bytes = [UInt8](repeating: 0, count: 1920 * 1080 * 4)
-        target.getBytes(&bytes, bytesPerRow: 1920 * 4, from: MTLRegionMake2D(0, 0, 1920, 1080), mipmapLevel: 0)
-        try Data(bytes).write(to: URL(fileURLWithPath: "\(out)/present-\(k).bgra"))
+        let clip = try #require(env["FRAMELIFT_CLIP"]), out = try #require(env["FRAMELIFT_OUT"])
+        let index = try #require(env["FRAMELIFT_COLOUR_FRAME"].flatMap(Int.init))
+        let frame = try #require(OfflineFrameGenHarness.decode(clip: clip, from: index, count: 1, width: 1920, height: 1080).first)
+        let context = try RenderContext.shared()
+        let target = try OfflineFrameGenHarness.presentTarget(width: 1920, height: 1080, context: context)
+        try OfflineFrameGenHarness.present(frame, into: target, encoder: PresentEncoder(context: context), context: context)
+        try Data(OfflineFrameGenHarness.bgraBytes(target)).write(to: URL(fileURLWithPath: "\(out)/present-\(index).bgra"))
     }
 }
 
 /// FRAMELIFT_SHARP_FRAME rendered at 4480x2520 per FRAMELIFT_SHARPNESS: <out>/sharp-<s>.png and edge strength.
 @Suite struct OfflineSharpnessHarness {
-    @Test func renderSharpnessLevels() throws {
+    @Test(.enabled(if: OfflineFrameGenHarness.hasClipAndOutput && ProcessInfo.processInfo.environment["FRAMELIFT_SHARP_FRAME"] != nil,
+                   "Needs FRAMELIFT_CLIP, FRAMELIFT_OUT and FRAMELIFT_SHARP_FRAME"))
+    func renderSharpnessLevels() throws {
         let env = ProcessInfo.processInfo.environment
-        guard let clip = env["FRAMELIFT_CLIP"], let out = env["FRAMELIFT_OUT"],
-            let k = env["FRAMELIFT_SHARP_FRAME"].flatMap(Int.init)
-        else { return }
+        let clip = try #require(env["FRAMELIFT_CLIP"]), out = try #require(env["FRAMELIFT_OUT"])
+        let index = try #require(env["FRAMELIFT_SHARP_FRAME"].flatMap(Int.init))
         let levels = (env["FRAMELIFT_SHARPNESS"] ?? "0,0.6,1,1.5").split(separator: ",").compactMap { Float($0) }
-        let (w, h) = (4480, 2520)
+        let (width, height) = (4480, 2520)
         try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
-        let frame = try #require(OfflineFrameGenHarness.decode(clip: clip, from: k, count: 1, w: 1920, h: 1080).first)
-        let ctx = try RenderContext.shared()
-        let encoder = try PresentEncoder(context: ctx)
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
-        d.usage = [.renderTarget, .shaderRead]
-        d.storageMode = .shared
-        let target = try #require(ctx.device.makeTexture(descriptor: d))
-        for s in levels {
-            encoder.sharpness = s
-            let cb = try #require(ctx.queue.makeCommandBuffer())
-            let done = try #require(encoder.encode(frame, into: target, commandBuffer: cb, hud: nil))
-            cb.commit()
-            cb.waitUntilCompleted()
-            withExtendedLifetime(done.keep) {}
-            var bytes = [UInt8](repeating: 0, count: w * h * 4)
-            target.getBytes(&bytes, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
-            var lap = 0.0
-            for y in 1..<(h - 1) {
-                for x in 1..<(w - 1) {
-                    func g(_ x: Int, _ y: Int) -> Double { Double(bytes[(y * w + x) * 4 + 1]) }
-                    lap += abs(4 * g(x, y) - g(x - 1, y) - g(x + 1, y) - g(x, y - 1) - g(x, y + 1))
+        let frame = try #require(OfflineFrameGenHarness.decode(clip: clip, from: index, count: 1, width: 1920, height: 1080).first)
+        let context = try RenderContext.shared()
+        let encoder = try PresentEncoder(context: context)
+        let target = try OfflineFrameGenHarness.presentTarget(width: width, height: height, context: context)
+        for sharpness in levels {
+            encoder.sharpness = sharpness
+            try OfflineFrameGenHarness.present(frame, into: target, encoder: encoder, context: context)
+            let bytes = OfflineFrameGenHarness.bgraBytes(target)
+            func green(_ x: Int, _ y: Int) -> Double { Double(bytes[(y * width + x) * 4 + 1]) }
+            var laplacian = 0.0
+            for y in 1..<(height - 1) {
+                for x in 1..<(width - 1) {
+                    laplacian += abs(4 * green(x, y) - green(x - 1, y) - green(x + 1, y) - green(x, y - 1) - green(x, y + 1))
                 }
             }
-            print(String(format: "sharpness %.2f: mean |laplacian| %.3f", s, lap / Double((w - 2) * (h - 2))))
-            let provider = try #require(CGDataProvider(data: Data(bytes) as CFData))
-            let image = try #require(
-                CGImage(
-                    width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
-                    space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                    bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
-                    provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
-            let url = URL(fileURLWithPath: String(format: "%@/sharp-%.2f.png", out, s)) as CFURL
-            let dest = try #require(CGImageDestinationCreateWithURL(url, "public.png" as CFString, 1, nil))
-            CGImageDestinationAddImage(dest, image, nil)
-            #expect(CGImageDestinationFinalize(dest))
+            print(String(format: "sharpness %.2f: mean |laplacian| %.3f", sharpness, laplacian / Double((width - 2) * (height - 2))))
+            try OfflineFrameGenHarness.png(target, String(format: "%@/sharp-%.2f.png", out, sharpness))
         }
     }
 }

@@ -1,37 +1,40 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import Foundation
 import Testing
-@testable import Framelift
+@testable import Presentation
 
-/// A small deterministic driver making the same tick / wait / late-latch / presented calls as
-/// PresentationEngine. Glass time is the vsync target plus a present backlog: a stall adds one
-/// refresh, a vsync with no commit drains one.
+/// PresentScheduler and FramePacer run on virtual time: the display link ticks, frames decode,
+/// generated frames finish and commit-deadline timers fire, in time order. Glass time is the vsync
+/// target plus a present backlog: a stall adds one refresh, a vsync with no commit drains one.
 /// `tvLag`: the glass is one refresh after that (TV / compositor latency no drain removes), except
 /// the first present after an empty vsync and the first `onTimePresents`, which land on target.
 /// `generated`: generated frames per pair (1: 60 fps output, 3: 120 fps output). `tickEvery`: the
 /// display link calls back every n refreshes but reports the panel's refresh (a pinned link).
+/// `halfRateFrom`: the source runs at 60 fps without generated frames until then (a 60 fps stream
+/// before repeat detection finds the 30 fps game in it), then at `fps` with them.
+/// `settleAt`: glass time (s) from which latency, intervals and holds are recorded.
 private struct PacerRun {
-    var a2p: [(t: Double, ms: Double)] = []  // arrival -> glass of real frames after 1 s
+    var a2p: [(t: Double, ms: Double)] = []  // arrival -> glass of real frames after settleAt
     var realIntervals: [Int] = []  // in panel refreshes
     var counters = PacerCounters()
     var rescues = 0
     var earlierSteps: [Double] = []  // vsync times of phase steps
     var laterSteps: [Double] = []
     var drains: [Double] = []
-    var holds: [Int] = []  // refreshes each committed image stayed up (after 1 s)
-    var generatedPerPair: [Int] = []  // generated images shown before each real frame (after 1 s)
+    var holds: [Int] = []  // refreshes each committed image stayed up (after settleAt)
+    var generatedPerPair: [Int] = []  // generated images shown before each real frame (after settleAt)
 
     /// How many images were held each number of refreshes (for failure messages).
     var holdCounts: [Int: Int] { Dictionary(grouping: holds) { $0 }.mapValues(\.count) }
 
     /// Later steps within `window` s after an earlier step (earlier/later flapping).
     func flaps(within window: Double = 10) -> Int {
-        laterSteps.filter { l in earlierSteps.contains { l > $0 && l - $0 < window } }.count
+        laterSteps.filter { later in earlierSteps.contains { later > $0 && later - $0 < window } }.count
     }
 
     func mean(_ from: Double, _ to: Double) -> Double {
-        let v = a2p.filter { $0.t >= from && $0.t < to }.map(\.ms)
-        return v.reduce(0, +) / Double(max(1, v.count))
+        let latencies = a2p.filter { $0.t >= from && $0.t < to }.map(\.ms)
+        return latencies.reduce(0, +) / Double(max(1, latencies.count))
     }
 
     /// Least-squares slope of a2p over time (ms per s).
@@ -44,11 +47,43 @@ private struct PacerRun {
     }
 }
 
+/// The render thread's clock and deadline timers, on virtual time.
+final class VirtualRenderClock {
+    var now = 0.0
+    private var timers: [(id: Int, at: Double, fire: () -> Void)] = []
+    private var lastID = 0
+
+    /// PresentScheduler's `scheduleDeadline`.
+    func schedule(at time: Double, _ fire: @escaping () -> Void) -> () -> Void {
+        lastID += 1
+        let id = lastID
+        timers.append((id, time, fire))
+        return { [weak self] in self?.timers.removeAll { $0.id == id } }
+    }
+
+    /// When the earliest timer fires.
+    var nextTimer: Double? { timers.map(\.at).min() }
+    var pendingTimers: Int { timers.count }
+
+    /// Fires the earliest timer at its own time.
+    func fireNextTimer() {
+        guard let next = timers.indices.min(by: { timers[$0].at < timers[$1].at }) else { return }
+        let timer = timers.remove(at: next)
+        now = timer.at
+        timer.fire()
+    }
+
+    func makeScheduler() -> PresentScheduler {
+        PresentScheduler(clock: { [unowned self] in now }, scheduleDeadline: { [unowned self] in schedule(at: $0, $1) })
+    }
+}
+
 private func simulatePacer(
     fps: Double, hz: Double = 60, seconds: Double, generated: Int = 1, tickEvery: Int = 1,
     interpMs: (Double) -> Double, stallAt: Double? = nil, lagStepAt: Double? = nil,
     tvLag: Bool = false, onTimePresents: Int = 0, seed: UInt64 = 7,
-    gridPhase: Double = 0.0037, sourceInterval: ((Double) -> Double)? = nil
+    gridPhase: Double = 0.0037, sourceInterval: ((Double) -> Double)? = nil,
+    halfRateFrom: Double? = nil, settleAt: Double = 1
 ) -> PacerRun {
     var rng = seed
     func uniform() -> Double { rng = rng &* 6364136223846793005 &+ 1442695040888963407; return Double(rng >> 11) / Double(1 << 53) }
@@ -62,17 +97,18 @@ private func simulatePacer(
         let decoded = arrival + 0.0025
         let interp = max(0.003, (interpMs(t) + gauss()) / 1000)
         frames.append(Frame(id: UInt64(frames.count + 1), arrival: arrival, decoded: decoded, midDone: decoded + interp))
-        t += sourceInterval?(t) ?? (1 / fps)
+        t += t < (halfRateFrom ?? 0) ? 1.0 / 60 : (sourceInterval?(t) ?? 1 / fps)
     }
 
-    let pacer = FramePacer()
-    pacer.nominalInterval = 1 / fps.rounded()
-    pacer.reset()
-    let r = 1 / hz * Double(tickEvery), lead = pacer.commitLead, grid0 = gridPhase
+    let clock = VirtualRenderClock()
+    let scheduler = clock.makeScheduler()
+    let pacer = scheduler.pacer
+    pacer.setSourceInterval(halfRateFrom == nil ? 1 / fps.rounded() : 1.0 / 60)
+    pacer.generatesFrames = halfRateFrom == nil
+    let period = 1 / hz * Double(tickEvery), lead = pacer.commitLead
     var run = PacerRun()
     var next = 0
     var pending: [Frame] = []
-    var held: Double?
     var committed = false
     var backlog = 0, stalled = false
     var inFlight: [(glass: Double, target: Double)] = []
@@ -81,30 +117,31 @@ private func simulatePacer(
     var lastImageGlass: Double?
     var generatedSinceReal = 0
     func noteImage(_ glass: Double) {
-        if glass > 1, let l = lastImageGlass { run.holds.append(Int(((glass - l) * hz).rounded())) }
+        if glass > settleAt, let last = lastImageGlass { run.holds.append(Int(((glass - last) * hz).rounded())) }
         lastImageGlass = glass
     }
-    // A lasting one-refresh lag that no drain removes (display / compositor change).
+    // `lagStepAt` adds a lasting one-refresh lag that no drain removes (display / compositor change).
     func glassTime(_ target: Double) -> Double {
         presents += 1
-        let tv = tvLag && !previousEmpty && presents > onTimePresents ? r : 0.0003 * (tvLag ? 1 : 0)
-        return target + Double(backlog) * r + (lagStepAt.map { target >= $0 ? r : 0 } ?? 0) + tv
+        let tv = tvLag && !previousEmpty && presents > onTimePresents ? period : 0.0003 * (tvLag ? 1 : 0)
+        return target + Double(backlog) * period + (lagStepAt.map { target >= $0 ? period : 0 } ?? 0) + tv
     }
 
-    func record(_ d: PacerDecision, _ target: Double) {
-        switch d {
+    scheduler.onPresent = { decision, vsync in
+        let target = vsync.target
+        switch decision {
         case let .real(id, _):
-            if let s = stallAt, !stalled, target >= s { backlog += 1; stalled = true }
+            if let stall = stallAt, !stalled, target >= stall { backlog += 1; stalled = true }
             let glass = glassTime(target)
             committed = true
             inFlight.append((glass, target))
-            if glass > 1, let f = frames.first(where: { $0.id == id }) {
-                run.a2p.append((glass, (glass - f.arrival) * 1000))
-                if let l = lastRealGlass { run.realIntervals.append(Int(((glass - l) * hz).rounded())) }
+            if glass > settleAt, let frame = frames.first(where: { $0.id == id }) {
+                run.a2p.append((glass, (glass - frame.arrival) * 1000))
+                if let last = lastRealGlass { run.realIntervals.append(Int(((glass - last) * hz).rounded())) }
             }
             lastRealGlass = glass
             noteImage(glass)
-            if glass > 1 { run.generatedPerPair.append(generatedSinceReal) }
+            if glass > settleAt { run.generatedPerPair.append(generatedSinceReal) }
             generatedSinceReal = 0
         case .generated:
             committed = true
@@ -112,71 +149,70 @@ private func simulatePacer(
             inFlight.append((glass, target))
             noteImage(glass)
             generatedSinceReal += 1
-        case .hold:
-            held = target
-        case .waitForMid:
-            break
+        case .hold, .waitForMid:
+            Issue.record("PresentScheduler presents only real and generated frames")
         }
     }
 
-    func decide(_ d: PacerDecision, _ target: Double) {
-        guard case let .waitForMid(id, _, deadline) = d else { return record(d, target) }
-        let done = pending.first { $0.id == id }?.midDone ?? -1
-        if done < 0 {
-            record(pacer.resolveWait(id: id, target: target, now: target - lead), target)
-        } else if done <= deadline {
-            deliver(upTo: done, latch: nil)
-            record(pacer.resolveWait(id: id, target: target, now: done), target)
-        } else {
-            deliver(upTo: deadline, latch: nil)
-            if pending.contains(where: { $0.id == id }) { run.rescues += 1; pacer.midFinished(id: id, ok: true) }
-            record(pacer.expireWait(id: id, target: target, now: deadline), target)
-        }
-    }
-
-    func deliver(upTo time: Double, latch: Double?) {
+    /// Decodes, generated-frame completions and deadline timers up to `time`, in time order.
+    func deliver(upTo time: Double) {
         while true {
             let nextArrival = next < frames.count ? frames[next].decoded : .infinity
             let nextMid = pending.map(\.midDone).min() ?? .infinity
-            let at = min(nextArrival, nextMid)
+            let nextTimer = clock.nextTimer ?? .infinity
+            let at = min(nextArrival, nextMid, nextTimer)
             if at > time { return }
-            if nextArrival <= nextMid {
-                var f = frames[next]; next += 1
+            if nextArrival <= nextMid && nextArrival <= nextTimer {
+                clock.now = nextArrival
+                var frame = frames[next]; next += 1
+                if let from = halfRateFrom, !pacer.generatesFrames, frame.decoded >= from {
+                    pacer.setSourceInterval(1 / fps.rounded())
+                    pacer.generatesFrames = true
+                }
+                let pairGenerated = frame.id > 1 && pacer.generatesFrames ? generated : 0
                 // The engine takes the anchor when it starts the pair.
-                f.anchor = pacer.frameArrived(id: f.id, decodedTime: f.decoded, generated: f.id > 1 ? generated : 0)
-                if f.id > 1 { pending.append(f) }
+                frame.anchor = pacer.frameArrived(id: frame.id, decodedTime: frame.decoded, generated: pairGenerated)
+                if pairGenerated > 0 { pending.append(frame) }
+                scheduler.frameQueued()
+            } else if nextMid <= nextTimer {
+                clock.now = nextMid
+                let frame = pending.remove(at: pending.firstIndex { $0.midDone == nextMid }!)
+                pacer.noteReadyOffset(frame.midDone - frame.anchor)
+                if pacer.midFinished(id: frame.id, ok: true) { scheduler.generatedFrameDecided(frame.id) }
             } else {
-                let f = pending.remove(at: pending.firstIndex { $0.midDone == nextMid }!)
-                pacer.noteReadyOffset(f.midDone - f.anchor)
-                pacer.midFinished(id: f.id, ok: true)
-            }
-            if let lt = latch, held != nil, at < lt - lead {
-                held = nil
-                decide(pacer.tick(target: lt, refresh: 1 / hz, recheck: true), lt)
+                // A wait that runs out: a frame still being generated stands in (a blend), so
+                // the slot shows it rather than the real frame early.
+                if let id = scheduler.waitingFor, pending.contains(where: { $0.id == id }) {
+                    run.rescues += 1
+                    pacer.midFinished(id: id, ok: true)
+                }
+                clock.fireNextTimer()
             }
         }
     }
 
-    var n = 0
-    while grid0 + Double(n) * r < seconds {
-        let target = grid0 + Double(n) * r
-        held = nil
+    var refreshIndex = 0
+    while gridPhase + Double(refreshIndex) * period < seconds {
+        let target = gridPhase + Double(refreshIndex) * period
         committed = false
-        while let f = inFlight.first, f.glass <= target - r {
+        while let present = inFlight.first, present.glass <= target - period {
             inFlight.removeFirst()
-            pacer.notePresented(target: f.target, presented: f.glass)
+            pacer.notePresented(target: present.target, presented: present.glass)
         }
-        deliver(upTo: target - r, latch: nil)
+        deliver(upTo: target - period)
         let seen = pacer.counters
-        decide(pacer.tick(target: target, refresh: 1 / hz), target)
-        deliver(upTo: target - lead, latch: target)
+        // The callback comes one reported refresh before its target: the commit deadline is then
+        // target - commitLead.
+        clock.now = target - 1 / hz
+        scheduler.displayTick(target: target, refresh: 1 / hz)
+        deliver(upTo: target - lead)
         if !committed && backlog > 0 { backlog -= 1 }
         previousEmpty = !committed
-        let c = pacer.counters
-        if c.phaseEarlier > seen.phaseEarlier { run.earlierSteps.append(target) }
-        if c.phaseLater > seen.phaseLater { run.laterSteps.append(target) }
-        if c.queueDrains > seen.queueDrains { run.drains.append(target) }
-        n += 1
+        let counters = pacer.counters
+        if counters.phaseEarlier > seen.phaseEarlier { run.earlierSteps.append(target) }
+        if counters.phaseLater > seen.phaseLater { run.laterSteps.append(target) }
+        if counters.queueDrains > seen.queueDrains { run.drains.append(target) }
+        refreshIndex += 1
     }
     run.counters = pacer.counters
     return run
@@ -286,6 +322,57 @@ struct FramePacerTests {
         #expect(pacer.tick(target: target + 2 * refresh, refresh: refresh) == .generated(id: 1, index: 2))
         #expect(pacer.tick(target: target + 3 * refresh, refresh: refresh) == .real(id: 1, early: false))
         #expect(pacer.counters.droppedReal == 0)
+    }
+
+    /// A 30 fps game found in a 60 fps stream on 120 Hz: images are held two refreshes each from
+    /// the first pairs on, and latency matches a stream that was 30 fps from the start. (With the
+    /// interval left to converge at 2% a frame: ~100 images held 1 or 3 refreshes, a2p +7 ms.)
+    @Test func sourceIntervalChangeResetsPacerTiming() {
+        let switched = simulatePacer(fps: 30, hz: 120, seconds: 21, interpMs: { _ in 12 }, halfRateFrom: 5, settleAt: 5.5)
+        let steady = simulatePacer(fps: 30, hz: 120, seconds: 21, interpMs: { _ in 12 }, settleAt: 5.5)
+        // One phase step at the new grid phase is allowed, as in followsDisplayAcrossPhaseBoundaries.
+        #expect(switched.holds.filter { $0 != 2 }.count <= 2, "holds \(switched.holdCounts)")
+        #expect(switched.realIntervals.filter { $0 != 4 }.count <= 2)
+        #expect(switched.generatedPerPair.allSatisfy { $0 == 1 })
+        #expect(switched.mean(5.5, 21) <= steady.mean(5.5, 21) + 1, "a2p \(switched.mean(5.5, 21)) ms vs \(steady.mean(5.5, 21)) ms")
+    }
+
+    /// Interpolation and the scene-cut test finish in either order; the generated frame is ready
+    /// only once both have, and never across a cut.
+    @Test(arguments: [false, true])
+    func generatedFrameWaitsForSceneCutTest(isCut: Bool) {
+        let pacer = FramePacer()
+        let refresh = 1.0 / 60, target = 1 + 2 * refresh
+        pacer.frameArrived(id: 1, decodedTime: 1, generated: 1)
+        pacer.awaitSceneCut(id: 1)
+        #expect(pacer.tick(target: target, refresh: refresh) == .waitForMid(id: 1, index: 0, deadline: target - pacer.commitLead))
+
+        #expect(!pacer.midFinished(id: 1, ok: true))
+        #expect(pacer.sceneCutChecked(id: 1, isCut: isCut))
+        let shown = pacer.resolveWait(id: 1, target: target, now: target - pacer.commitLead)
+        #expect(shown == (isCut ? .real(id: 1, early: true) : .generated(id: 1, index: 0)))
+    }
+
+    @Test func sceneCutBeforeInterpolationFailsThePair() {
+        let pacer = FramePacer()
+        let refresh = 1.0 / 60, target = 1 + 2 * refresh
+        pacer.frameArrived(id: 1, decodedTime: 1, generated: 1)
+        pacer.awaitSceneCut(id: 1)
+        #expect(pacer.sceneCutChecked(id: 1, isCut: true))
+        #expect(!pacer.midFinished(id: 1, ok: true))
+        #expect(pacer.tick(target: target, refresh: refresh) == .real(id: 1, early: true))
+    }
+
+    /// A commit deadline that passes while the scene-cut test is still running shows the real
+    /// frame, even though the generated one is finished.
+    @Test func unknownSceneCutAtDeadlineShowsRealFrame() {
+        let pacer = FramePacer()
+        let refresh = 1.0 / 60, target = 1 + 2 * refresh
+        pacer.frameArrived(id: 1, decodedTime: 1, generated: 1)
+        pacer.awaitSceneCut(id: 1)
+        #expect(pacer.tick(target: target, refresh: refresh) == .waitForMid(id: 1, index: 0, deadline: target - pacer.commitLead))
+        pacer.midFinished(id: 1, ok: true)
+        #expect(pacer.expireWait(id: 1, target: target, now: target - pacer.commitLead) == .real(id: 1, early: true))
     }
 
     @Test func resetsInterpolationBudgetOnlyWhenRequested() {
@@ -507,7 +594,7 @@ struct FramePacerTests {
     func noEvictionOnceMidIsShown(generated: Int) {
         let pacer = FramePacer()
         pacer.reset()
-        let r = 1.0 / 120, tick = 2 * r, ahead = 0.010, interp = 0.030
+        let refresh = 1.0 / 120, tick = 2 * refresh, ahead = 0.010, interp = 0.030
         for _ in 0..<10 { pacer.noteReadyOffset(interp) }
         var nextFrame = 0, shownReal = Set<UInt64>()
         var pending: [(id: UInt64, ready: Double)] = []
@@ -519,9 +606,9 @@ struct FramePacerTests {
                 if id > 1 { pending.append((id, t + interp)) }
                 nextFrame += 1
             }
-            for p in pending where p.ready <= now { pacer.midFinished(id: p.id, ok: true) }
+            for pair in pending where pair.ready <= now { pacer.midFinished(id: pair.id, ok: true) }
             pending.removeAll { $0.ready <= now }
-            if case let .real(id, _) = pacer.tick(target: target, refresh: r, deadline: now + tick - 0.0015) { shownReal.insert(id) }
+            if case let .real(id, _) = pacer.tick(target: target, refresh: refresh, deadline: now + tick - 0.0015) { shownReal.insert(id) }
         }
         #expect(pacer.counters.droppedReal == 0)
         #expect(shownReal.count >= 290)

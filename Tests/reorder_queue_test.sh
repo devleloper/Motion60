@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 set -eu
 cd "$(dirname "$0")/.."
-export DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}
 MODE=${1:-plain}
 case "$MODE" in
     plain) SAN="" ;;

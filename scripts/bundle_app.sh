@@ -16,9 +16,7 @@ done
 [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] || { print -u2 -- "Motion60 must be built on an Apple Silicon Mac."; exit 1; }
 [[ -d build/chiaki-dist/lib && -d build/chiaki-dist/include/openssl ]] || { print -u2 -- "Dependencies are missing. Run scripts/install.sh --build-only."; exit 1; }
 [[ -s Resources/AppIcon.icns ]] || { print -u2 -- "Resources/AppIcon.icns is missing."; exit 1; }
-SWIFT_FLAGS=()
-[[ "$CONFIG" == release ]] && SWIFT_FLAGS+=(-Xswiftc -gnone)
-xcrun swift build -c "$CONFIG" --arch arm64 --product Framelift "${SWIFT_FLAGS[@]}"
+xcrun swift build -c "$CONFIG" --arch arm64 --product Framelift
 BIN_DIR="$(xcrun swift build -c "$CONFIG" --arch arm64 --show-bin-path)"
 [[ -x "$BIN_DIR/Framelift" ]] || { print -u2 -- "Built executable not found: $BIN_DIR/Framelift"; exit 1; }
 mkdir -p "$ROOT/dist"
@@ -27,12 +25,20 @@ trap 'rm -rf "$STAGE"' EXIT
 APP="$STAGE/Motion60.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/Framelift" "$APP/Contents/MacOS/Framelift"
+if [[ "$CONFIG" == release ]]; then
+  # Crash reports are symbolicated from the dSYM; the shipped binary drops the debug map and its build paths.
+  dsymutil "$APP/Contents/MacOS/Framelift" -o "$STAGE/Motion60.app.dSYM"
+  strip -S "$APP/Contents/MacOS/Framelift"
+fi
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 cp LICENSE THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/"
 cp -R licenses "$APP/Contents/Resources/"
-cp -R Sources/Framelift/Render/Shaders "$APP/Contents/Resources/"
-cp Sources/Framelift/App/DualSensePairing.usdz "$APP/Contents/Resources/"
+# One SwiftPM resource bundle per target that has resources; the app looks them up in Contents/Resources.
+cp -R "$BIN_DIR"/Framelift_*.bundle "$APP/Contents/Resources/"
+for resource in Framelift_Presentation.bundle/Contents/Resources/Shaders Framelift_Framelift.bundle/Contents/Resources/DualSensePairing.usdz; do
+  [[ -e "$APP/Contents/Resources/$resource" ]] || { print -u2 -- "Resource missing from the app: $resource"; exit 1; }
+done
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 ARCHS="$(lipo -archs "$APP/Contents/MacOS/Framelift")"
 [[ "$ARCHS" == arm64 ]] || { print -u2 -- "Expected arm64, got $ARCHS."; exit 1; }
@@ -43,13 +49,18 @@ if [[ -n "$NON_SYSTEM_LIBS" ]]; then
   exit 1
 fi
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
-# Ad-hoc signing supports a local build; it is not Apple notarization.
+# Ad-hoc signing supports a local build. Notarization would also need a Developer ID identity, the hardened
+# runtime and its entitlements (microphone, Apple Events), none of which this script sets up.
 codesign --force --sign "${MOTION60_SIGN_IDENTITY:--}" --entitlements Resources/Framelift.entitlements "$APP"
 codesign --verify --deep --strict "$APP"
 FINAL="$ROOT/dist/Motion60.app"
 [[ ! -L "$FINAL" ]] || { print -u2 -- "Refusing to replace a symbolic link: $FINAL"; exit 1; }
 rm -rf "$FINAL"
 mv "$APP" "$FINAL"
+# A dSYM left from an earlier build would not match this binary, so it is removed even when this build makes none.
+[[ ! -L "$FINAL.dSYM" ]] || { print -u2 -- "Refusing to replace a symbolic link: $FINAL.dSYM"; exit 1; }
+rm -rf "$FINAL.dSYM"
+[[ ! -d "$STAGE/Motion60.app.dSYM" ]] || mv "$STAGE/Motion60.app.dSYM" "$FINAL.dSYM"
 print -- "Built $FINAL ($CONFIG)."
 if (( INSTALL )); then
   /bin/zsh "$ROOT/scripts/install_app.sh" "$FINAL"

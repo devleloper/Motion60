@@ -54,11 +54,27 @@ for P in "$ROOT"/scripts/patches/*.patch(N); do
 done
 apply_patch_to "$CHIAKI/third-party/curl" "$ROOT/scripts/patches/curl/0001-initialize-empty-upload-buffer.patch"
 [[ -x "$ROOT/.venv/bin/python3" ]] || python3 -m venv "$ROOT/.venv"
-if ! "$ROOT/.venv/bin/python3" -c 'import google.protobuf, grpc_tools.protoc' >/dev/null 2>&1; then
-  "$ROOT/.venv/bin/python3" -m pip --disable-pip-version-check install -q protobuf grpcio-tools
-fi
+"$ROOT/.venv/bin/python3" -m pip --disable-pip-version-check install -q --only-binary :all: --require-hashes \
+  -r "$ROOT/scripts/requirements-build.txt"
 export PATH="$ROOT/.venv/bin:$PATH"
-brew list miniupnpc libevent json-c opus openssl@3 >/dev/null 2>&1 || brew install miniupnpc libevent json-c opus openssl@3
+# Static archives from these kegs are linked into the app, so a Homebrew upgrade must not change them
+# silently. After a deliberate upgrade, update the versions here.
+typeset -A BREW_LIBRARIES=(
+  json-c 0.19
+  libevent 2.1.13_1
+  miniupnpc 2.3.5
+  openssl@3 3.5.9
+  opus 1.6.1
+)
+brew list "${(@k)BREW_LIBRARIES}" >/dev/null 2>&1 || brew install "${(@k)BREW_LIBRARIES}"
+for formula expected in "${(@kv)BREW_LIBRARIES}"; do
+  # The opt link names the keg whose files are copied below.
+  linked="$(brew --prefix "$formula")"
+  [[ "${linked:A:t}" == "$expected" ]] || {
+    print -u2 -- "Homebrew $formula is ${linked:A:t}, expected $expected. Install $expected or update BREW_LIBRARIES in ${0:t}."
+    exit 1
+  }
+done
 SSL="$(brew --prefix openssl@3)"
 BREW_PREFIX="$(brew --prefix)"
 OPUS="$(brew --prefix opus)"
@@ -90,7 +106,7 @@ for l in opus json-c event miniupnpc; do
 done
 cp "$SSL/lib/libcrypto.a" "$SSL/lib/libssl.a" "$OUT/lib/"
 ls "$OUT/lib"
-# Guard: every object must have been compiled against OpenSSL 3 headers (the app links libcrypto 3).
+# Every object must have been compiled against OpenSSL 3 headers (the app links libcrypto 3).
 if [[ -n "$(find "$BUILD" -name '*.o.d' -exec grep -l 'Cellar/openssl@4' {} +)" ]]; then
   print -u2 -- "ERROR: OpenSSL 4 headers leaked into build"
   exit 1

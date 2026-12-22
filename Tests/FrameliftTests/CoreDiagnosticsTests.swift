@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import Testing
 import FrameliftCore
-@testable import Framelift
+@testable import RemotePlay
 
 struct CoreDiagnosticsTests {
     @Test func labelsIsolatedStallsSeparatelyFromPercentiles() {

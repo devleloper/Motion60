@@ -2,7 +2,6 @@
 #pragma once
 #include "framelift/remoteplay/SessionInbox.h"
 #include <atomic>
-#include <chrono>
 #include <condition_variable>
 #include <functional>
 #include <mutex>
@@ -53,8 +52,9 @@ private:
         try {
             while (!stop.stop_requested()) {
                 {
+                    // No timeout: every push and stop() notify, and the drain below always empties the queue.
                     std::unique_lock lock(wake_.mutex);
-                    wake_.cv.wait_for(lock, std::chrono::milliseconds(1), [&] { return wake_.pending || stop.stop_requested(); });
+                    wake_.cv.wait(lock, [&] { return wake_.pending || stop.stop_requested(); });
                     wake_.pending = false;
                 }
                 while (!stop.stop_requested()) {

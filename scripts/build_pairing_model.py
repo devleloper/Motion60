@@ -83,4 +83,4 @@ if __name__ == "__main__":
     with TemporaryDirectory(prefix="framelift-model-") as stage:
         source = Path(stage) / "dualsense.glb"
         urlretrieve(MODEL_URL, source)
-        build(source, root / "Sources/Framelift/App/DualSensePairing.usdz")
+        build(source, root / "Sources/Framelift/DualSensePairing.usdz")
