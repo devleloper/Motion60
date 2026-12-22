@@ -49,12 +49,12 @@ struct VolumeRow: View {
     let volume: Binding<Double>?
 
     var body: some View {
-        SlipRow(title: L("Volume"), trailingInset: 3) {
+        SlipRow(title: L("Volume")) {
             if let volume {
                 SlipSlider(label: L("Volume"), value: Binding(get: { volume.wrappedValue * 100 }, set: { volume.wrappedValue = $0 / 100 }),
-                           range: 0...100, step: 1, text: SlipFormat.percent(volume.wrappedValue), valueColor: Slip.Palette.white)
+                           range: 0...100, step: 1, text: SlipFormat.percent(volume.wrappedValue), width: SettingsSliderRow.width, valueWidth: SettingsSliderRow.valueWidth, valueColor: Slip.Palette.white)
             } else {
-                Text(L("Set on the device")).slipText(15, .medium, Slip.Palette.sub).padding(.trailing, 6)
+                Text(L("Set on the device")).slipText(15, .medium, Slip.Palette.sub)
             }
         }
         .help(L("The volume of this Mac's output."))

@@ -12,7 +12,7 @@ struct SessionReadingsTests {
         #expect(PerformanceState(readings: readings, history: history, isStreaming: true, comparing: false).status == .collecting)
         let idle = PerformanceState(readings: readings, history: history, isStreaming: false, comparing: false)
         #expect(idle.status == .idle && idle.headline == "—" && !idle.hasReport)
-        #expect(idle.rows.count == 7 && idle.rows.allSatisfy { $0.value == "—" })
+        #expect(idle.rows.count == 8 && idle.rows.allSatisfy { $0.value == "—" })
         #expect(idle.subtitle == nil && idle.bars.isEmpty && idle.composition == L("Start a session to see live readings"))
     }
 

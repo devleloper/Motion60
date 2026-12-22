@@ -600,6 +600,7 @@
 "Sony's answer did not contain valid sign-in details." = "Sony's answer did not contain valid sign-in details.";
 "Sony's server answered with error %@. Please try again." = "Sony's server answered with error %@. Please try again.";
 "Sound" = "Sound";
+"Source stream" = "Source stream";
 "Source" = "Source";
 "Source %@, target %@. Divider at %@" = "Source %@, target %@. Divider at %@";
 "Source code" = "Source code";
@@ -686,6 +687,7 @@
 "The session ended." = "The session ended.";
 "The session request did not complete. Check that the PS5 is online, then try connecting again." = "The session request did not complete. Check that the PS5 is online, then try connecting again.";
 "The session request didn’t complete. Check that the PS5 is on and connected to the same network." = "The session request didn’t complete. Check that the PS5 is on and connected to the same network.";
+"The size of the picture the PS5 sends." = "The size of the picture the PS5 sends.";
 "The stored pairing key is invalid. Pair the console again." = "The stored pairing key is invalid. Pair the console again.";
 "The stream connection failed." = "The stream connection failed.";
 "The stream settings or console address are invalid." = "The stream settings or console address are invalid.";

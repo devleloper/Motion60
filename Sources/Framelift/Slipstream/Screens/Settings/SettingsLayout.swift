@@ -15,13 +15,13 @@ struct SettingsLayout<Pane: View>: View {
                 let compact = proxy.size.width < 700
                 HStack(alignment: .top, spacing: 0) {
                     SettingsSectionList(section: $section, width: compact ? 164 : 183)
-                    Rectangle().fill(Slip.Palette.line).frame(width: 1).frame(maxHeight: 461)
-                        .padding(.top, 17).padding(.bottom, 24).padding(.leading, compact ? 12 : 22)
+                    Rectangle().fill(Slip.Palette.line).frame(width: 1).frame(maxHeight: .infinity)
+                        .padding(.top, 17).padding(.bottom, 44).padding(.leading, compact ? 12 : 22)
                         .accessibilityHidden(true)
                     ScrollView {
                         pane
                             .frame(maxWidth: 600, alignment: .topLeading)
-                            .padding(.leading, compact ? 20 : 34).padding(.trailing, 16).padding(.top, 30)
+                            .padding(.leading, compact ? 12 : 22).padding(.top, 25)
                             .frame(maxWidth: .infinity, alignment: .topLeading)
                     }
                     .scrollBounceBehavior(.basedOnSize)
@@ -30,7 +30,6 @@ struct SettingsLayout<Pane: View>: View {
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel(section.title)
                 }
-                .padding(.leading, -6)
             }
         }
     }
@@ -102,7 +101,7 @@ struct SettingsPane<Rows: View>: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(section.title).slipText(20, .semibold).lineLimit(1).frame(height: 24).accessibilityAddTraits(.isHeader)
                 if let caption { SlipCaption(text: caption).lineLimit(1).padding(.top, 8) }
-                Color.clear.frame(height: 26)
+                Color.clear.frame(height: 18)
                 SlipRows { rows }
                     .frame(maxWidth: .infinity, alignment: .leading).slipCard()
             }
@@ -120,8 +119,6 @@ struct SettingsPane<Rows: View>: View {
                                 .background(Slip.Palette.raised, in: RoundedRectangle(cornerRadius: Slip.Radius.card, style: .continuous))
                                 .id(Self.cardID)
                         }
-                        // The design's card is a little wider than the rows.
-                        .padding(.leading, -10).padding(.trailing, -13)
                         .transition(.opacity)
                     }
                 }

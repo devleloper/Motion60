@@ -29,21 +29,20 @@ struct GraphicsAdvancedContent: View {
                 VStack(spacing: 0) {
                     ScrollView {
                         ZStack(alignment: .top) {
-                            if showsMore { moreRows.transition(.opacity) } else { mainRows.transition(.opacity) }
+                            if showsMore { moreRows.transition(Slip.Motion.page) } else { mainRows.transition(Slip.Motion.page) }
                         }
-                        .slipCard(vertical: 12)
+                        .slipCard()
                         // Lower in the design's window, where everything fits.
-                        .padding(.top, proxy.size.height > 500 ? 43 : 26).padding(.bottom, slipFootFade)
-                        // The card is wider than the rows, and the scroll view would cut it.
-                        .frame(width: proxy.size.width).padding(.leading, 14)
+                        .padding(.top, proxy.size.height > 500 ? 31 : 14).padding(.bottom, slipFootFade)
+                        .frame(width: proxy.size.width)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .id(showsMore)
                     .slipFadingFoot()
                     // The scroll bar sits in the page's margin; an always-visible one would shift the rows otherwise.
-                    .padding(.trailing, -Self.margin).padding(.leading, -14)
+                    .padding(.trailing, -Self.margin)
                     .scrollBounceBehavior(.basedOnSize)
-                    footer.padding(.top, 8).padding(.trailing, 1).padding(.bottom, 30)
+                    footer.padding(.top, 8).padding(.bottom, 30)
                 }
             }
         }
@@ -73,7 +72,7 @@ struct GraphicsAdvancedContent: View {
 
     private var mainRows: some View {
         SlipRows {
-            enhancement.padding(.bottom, 22).containerValue(\.slipRow, true)
+            enhancement.containerValue(\.slipRow, true)
             SlipToggleRow(title: L("Frame generation"), help: GraphicsLabels.generationHelp, isOn: $draft.setting(\.generateFrames))
             sharpness
             SlipToggleRow(title: L("Subtitle protection"), isOn: $draft.setting(\.protectSubtitles))
@@ -92,35 +91,30 @@ struct GraphicsAdvancedContent: View {
     }
 
     private var enhancement: some View {
-        HStack(spacing: 16) {
-            Text(L("Enhancement")).slipText(15).lineLimit(1).offset(y: 0.5).accessibilityHidden(true)
-            Spacer(minLength: 0)
-            // Apple ML is offered only where it runs.
-            SlipSegmented(label: L("Enhancement"), segments: [Upscaler.metalFX, .sharp, .appleML].map {
-                .init(value: $0, title: PictureLabels.upscaler($0), help: GraphicsLabels.enhancementHelp(support: support),
-                      enabled: $0 != .appleML || support.appleMLUpscaling)
-            }, selection: $draft.setting(\.upscaler))
-            .frame(maxWidth: 466)
-        }
-        .overlay(alignment: .bottomTrailing) {
-            if let note = GraphicsLabels.enhancementNote(settings, support: support) {
-                Text(note).slipText(13, .regular, Slip.Palette.sub).lineLimit(1).fixedSize().offset(y: 19)
+        let note = GraphicsLabels.enhancementNote(settings, support: support)
+        return VStack(alignment: .trailing, spacing: 6) {
+            HStack(spacing: 16) {
+                Text(L("Enhancement")).slipText(15).lineLimit(1).offset(y: 0.5).accessibilityHidden(true)
+                Spacer(minLength: 0)
+                // Apple ML is offered only where it runs.
+                SlipSegmented(label: L("Enhancement"), segments: [Upscaler.metalFX, .sharp, .appleML].map {
+                    .init(value: $0, title: PictureLabels.upscaler($0), help: GraphicsLabels.enhancementHelp(support: support),
+                          enabled: $0 != .appleML || support.appleMLUpscaling)
+                }, selection: $draft.setting(\.upscaler))
+                .frame(maxWidth: 466)
             }
+            if let note { Text(note).slipText(13, .regular, Slip.Palette.sub).lineLimit(1) }
         }
+        .padding(.vertical, note == nil ? 0 : 9).frame(minHeight: 54)
     }
 
     private var sharpness: some View {
         // Shown as a share of the strongest setting; the stored value runs to 1.5.
         let range = StreamSettingsLimits.sharpnessRange
-        return HStack(spacing: 16) {
-            Text(L("Sharpness")).slipText(15).lineLimit(1).accessibilityHidden(true)
-            Spacer(minLength: 0)
+        return SlipRow(title: L("Sharpness")) {
             SlipSlider(label: L("Sharpness"), value: $draft.setting(\.sharpness), range: range, step: 0.05,
                        text: SlipFormat.percent(settings.sharpness / range.upperBound), width: 383, valueWidth: 61)
         }
-        .padding(.trailing, 12).padding(.top, 9)
-        .frame(height: 59, alignment: .center)
-        .containerValue(\.slipRow, true)
         .help(L("Contrast sharpening after the picture is enlarged. High values also bring out compression noise."))
     }
 

@@ -32,29 +32,29 @@ struct GraphicsContent: View {
                     .frame(minHeight: 80, maxHeight: 640)
                     .layoutPriority(1)
                 VStack(alignment: .leading, spacing: 0) {
-                SlipSegmented(label: L("Picture profile"), segments: GraphicsProfile.allCases.map {
-                    .init(value: $0, title: $0.title, help: GraphicsLabels.help($0))
-                }, selection: Binding(get: { draft.profile }, set: { draft.select($0) }))
-                Text(GraphicsLabels.summary(draft.profile, output: output)).slipText(14, .medium, Slip.Palette.sub)
-                    .lineLimit(1).frame(height: 16).padding(.leading, 2).padding(.top, 12).padding(.bottom, 28)
-                choice(L("Output resolution")) {
-                    SlipSegmented(label: L("Output resolution"), segments: [
-                        .init(value: OutputResolution.automatic, title: L("Auto"), help: L("Every pixel of the screen, without stretching")),
-                        .init(value: .fhd, title: "1080p", help: GraphicsLabels.outputOption(.fhd)),
-                        .init(value: .qhd, title: "1440p", help: GraphicsLabels.outputOption(.qhd)),
-                        .init(value: .uhd, title: "4K", help: GraphicsLabels.outputOption(.uhd)),
-                    ], selection: $draft.setting(\.outputResolution))
+                    SlipSegmented(label: L("Picture profile"), segments: GraphicsProfile.allCases.map {
+                        .init(value: $0, title: $0.title, help: GraphicsLabels.help($0))
+                    }, selection: Binding(get: { draft.profile }, set: { draft.select($0) }))
+                    Text(GraphicsLabels.summary(draft.profile, output: output)).slipText(14, .medium, Slip.Palette.sub)
+                        .lineLimit(1).frame(height: 16).padding(.top, 12).padding(.bottom, 28)
+                    choice(L("Output resolution")) {
+                        SlipSegmented(label: L("Output resolution"), segments: [
+                            .init(value: OutputResolution.automatic, title: L("Auto"), help: L("Every pixel of the screen, without stretching")),
+                            .init(value: .fhd, title: "1080p", help: GraphicsLabels.outputOption(.fhd)),
+                            .init(value: .qhd, title: "1440p", help: GraphicsLabels.outputOption(.qhd)),
+                            .init(value: .uhd, title: "4K", help: GraphicsLabels.outputOption(.uhd)),
+                        ], selection: $draft.setting(\.outputResolution))
+                    }
+                    choice(L("Target frame rate")) {
+                        SlipSegmented(label: L("Target frame rate"), segments: [
+                            .init(value: false, title: L("Original"), help: L("The frames of the PS5 stream only")),
+                            .init(value: true, title: "60 FPS", help: L("60 FPS with frame generation")),
+                        ], selection: $draft.setting(\.generateFrames))
+                    }
+                    .padding(.top, 16)
                 }
-                choice(L("Target frame rate")) {
-                    SlipSegmented(label: L("Target frame rate"), segments: [
-                        .init(value: false, title: L("Original"), help: L("The frames of the PS5 stream only")),
-                        .init(value: true, title: "60 FPS", help: L("60 FPS with frame generation")),
-                    ], selection: $draft.setting(\.generateFrames))
-                }
-                .padding(.top, 16)
-                }
-                .slipCard(vertical: 12).padding(.top, 25)
-                footer.padding(.top, 34).padding(.bottom, 38)
+                .slipCard(vertical: 12).padding(.top, 14)
+                footer.padding(.top, 21).padding(.bottom, 38)
             }
         }
     }
@@ -62,6 +62,8 @@ struct GraphicsContent: View {
     private func choice(_ title: String, @ViewBuilder control: () -> some View) -> some View {
         HStack(spacing: 16) {
             Text(title).slipText(15).lineLimit(1).fixedSize().offset(y: 0.5).accessibilityHidden(true)
+                // Both controls start at the same place in a narrow window too.
+                .frame(minWidth: 146, alignment: .leading)
             Spacer(minLength: 0)
             control().frame(maxWidth: 454)
         }

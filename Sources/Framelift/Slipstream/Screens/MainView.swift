@@ -76,12 +76,12 @@ struct MainContent<Screen: View, Flow: View>: View {
     var body: some View {
         ZStack {
             SidebarLayout(screen: $navigation.screen, display: display, openDisplay: { navigation.open(.display) }) {
-                screen.id(navigation.screen).transition(.opacity)
+                screen.id(navigation.screen).transition(Slip.Motion.page)
             }
             // The flow has no page of its own, so a covered screen leaves.
-            .opacity(navigation.covered ? 0 : 1)
+            .opacity(navigation.covered ? 0 : 1).animation(nil, value: navigation.covered)
             .disabled(navigation.covered).accessibilityHidden(navigation.covered)
-            ZStack { flow }.transition(.opacity)
+            ZStack { flow.transition(Slip.Motion.page) }
         }
         .slipAnimation(Slip.Motion.panel, value: navigation.screen)
         .slipAnimation(Slip.Motion.panel, value: navigation.covered)

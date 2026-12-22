@@ -47,9 +47,12 @@ struct AboutPaneContent: View {
             Text(verbatim: "Slipstream").slipText(32, .bold).frame(height: 39).padding(.top, 27).accessibilityAddTraits(.isHeader)
             Text(version.text).slipText(15, .medium, Slip.Palette.sub).textSelection(.enabled).frame(height: 17).padding(.top, 13)
             Button { open(.update) } label: { HStack(spacing: 8) { SlipIconView(.refresh, size: 17); Text(L("How to update")) } }
-                .buttonStyle(SlipPrimaryButtonStyle(minWidth: 242)).focusEffectDisabled().padding(.top, 41).padding(.bottom, 50)
-            SlipActionRow(title: L("Acknowledgements"), value: "") { open(.credits) }
-            SlipActionRow(title: L("Help"), value: "") { open(.help) }
+                .buttonStyle(SlipPrimaryButtonStyle(minWidth: 242)).focusEffectDisabled().padding(.top, 32).padding(.bottom, 40)
+            SlipRows {
+                SlipActionRow(title: L("Acknowledgements"), value: "") { open(.credits) }
+                SlipActionRow(title: L("Help"), value: "") { open(.help) }
+            }
+            .slipCard()
         }
         .padding(.bottom, 32)
     }

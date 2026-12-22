@@ -19,19 +19,19 @@ struct ControllerContent: View {
     var body: some View {
         SlipPage(title: summary.name, subtitle: summary.caption) {
             SlipAvailability(facts: summary.facts, color: summary.isConnected ? Slip.Palette.green : Slip.Palette.muted)
-                .fixedSize().padding(.trailing, 16).offset(y: -1.5)
+                .fixedSize().offset(y: -1.5)
         } content: {
             VStack(spacing: 0) {
                 ControllerStage(isConnected: summary.isConnected, hasMotion: hasMotion, mirror: mirror, isActive: showsModel,
                                 callouts: section.callouts, view: view)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity).padding(.top, -11).padding(.bottom, 4)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).padding(.top, -11).padding(.bottom, -8)
                 VStack(spacing: 0) {
-                SlipSegmented(label: L("Controller settings"), segments: ControllerSection.allCases.map { .init(value: $0, title: $0.title) }, selection: $section)
-                detail.frame(maxWidth: .infinity, alignment: .topLeading).frame(height: 122, alignment: .top)
-                    .id(section).transition(.opacity)
+                    SlipSegmented(label: L("Controller settings"), segments: ControllerSection.allCases.map { .init(value: $0, title: $0.title) }, selection: $section)
+                    detail.frame(maxWidth: .infinity, alignment: .topLeading).frame(height: 122, alignment: .top)
+                        .id(section).transition(Slip.Motion.page)
                 }
                 .slipCard(vertical: 12)
-                .padding(.bottom, 24)
+                .padding(.bottom, 12)
                 footer.frame(height: 26).padding(.bottom, 33)
             }
             .slipAnimation(Slip.Motion.selection, value: section)
@@ -63,6 +63,6 @@ struct ControllerContent: View {
         }
         .buttonStyle(SlipLinkButtonStyle()).focusEffectDisabled()
         // The links' own margins, so their text lines up with the rest.
-        .padding(.leading, -6).padding(.trailing, -5)
+        .padding(.horizontal, -8)
     }
 }

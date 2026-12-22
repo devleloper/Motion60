@@ -57,7 +57,7 @@ struct GeneralPaneContent: View {
                         options: [.init(value: nil, title: L("System##choice"))] + AppLanguage.allCases.map { .init(value: $0, title: $0.title) }, selection: $language)
             Button(action: runSetup) { HStack(spacing: 8) { SlipIconView(.refresh, size: 17); Text(L("Run setup again")) } }
                 .buttonStyle(SlipSecondaryButtonStyle(minWidth: 224)).focusEffectDisabled().disabled(!canRunSetup)
-                .padding(.top, 32)
+                .padding(.top, 14).padding(.bottom, 12)
         }
     }
 }
